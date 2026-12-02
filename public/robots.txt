@@ -1,6 +1,0 @@
-# Void Arcade
-User-agent: *
-Allow: /
-Disallow: /staff
-
-Sitemap: https://voidarcadecy.com/sitemap.xml

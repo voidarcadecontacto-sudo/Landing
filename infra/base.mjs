@@ -14,7 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as esperar } from 'node:timers/promises';
-import worker from '../src/worker.js';
+import worker from '../api/worker.js';
 
 const INTENTOS = 12;
 

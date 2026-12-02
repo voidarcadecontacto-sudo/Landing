@@ -2,14 +2,17 @@
   "name": "void-arcade-landing",
   "private": true,
   "type": "module",
-  "description": "Landing de Void Arcade + backend del Pase VOID (Cloudflare Worker + D1, o AWS: ver aws/README.md).",
+  "description": "Página de Void Arcade (Astro) y API del Pase VOID (AWS).",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "dev": "wrangler dev",
-    "dev:aws": "node aws/local.mjs",
-    "db:local": "wrangler d1 migrations apply void-pase --local",
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "npm run build && node infra/local.mjs",
     "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
-    "wrangler": "^4.169.0"
+    "astro": "7.4.13"
   }
 }

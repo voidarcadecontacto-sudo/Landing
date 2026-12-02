@@ -15,8 +15,12 @@ node_modules/
 # Originales pesados (fotos y videos crudos) de lo que ya salió optimizado en la web.
 fotos-galeria/originales/
 
-# Secretos de la versión AWS (los crea aws/publicar.sh)
-aws/.secretos
+# Secretos de AWS (los crea infra/publicar.sh)
+infra/.secretos*
+
+# Astro
+dist/
+.astro/
 
 # Fuentes que el dueño comparte (no van al repo público)
 /menu-voidarcade-*.pdf

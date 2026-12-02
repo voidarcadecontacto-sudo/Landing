@@ -40,8 +40,8 @@ import {
   vencimientoHoraHistoria,
   vencimientoTarjeta,
   vistaTarjeta,
-} from '../src/reglas.js';
-import { redDeIp } from '../src/auth.js';
+} from '../api/reglas.js';
+import { redDeIp } from '../api/auth.js';
 
 describe('fechas en Bogotá', () => {
   test('el día cambia a las 7 p. m. UTC−5 = 00:00 UTC', () => {
