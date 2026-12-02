@@ -27,8 +27,6 @@
   Cache-Control: public, max-age=2592000
 /video/*
   Cache-Control: public, max-age=2592000
-/docs/*
-  Cache-Control: public, max-age=604800
 
 # El HTML no necesita regla: Cloudflare ya lo sirve con "max-age=0, must-revalidate",
 # así los cambios de precios salen de una.

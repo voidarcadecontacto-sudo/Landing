@@ -7,9 +7,9 @@ export const negocio = {
   nombreLargo: 'Void Arcade Cyber y Sala de Juegos',
   url: 'https://voidarcadecy.com',
   telefono: '573103420856',
-  direccion: { calle: 'Calle 4 #3-77', ciudad: 'Facatativá', departamento: 'Cundinamarca', pais: 'CO' },
+  direccion: { calle: 'Calle 4 #3-81', ciudad: 'Facatativá', departamento: 'Cundinamarca', pais: 'CO' },
   mapa: 'https://maps.app.goo.gl/v4W4zqx5ZFjjnoeG9',
-  horario: { abre: '10:00', cierra: '21:00', texto: 'Todos los días, 10:00 a.m. a 9:00 p.m.' },
+  horario: { abre: '09:00', cierra: '23:00', texto: 'Todos los días, 9:00 a.m. a 11:00 p.m.' },
   pagos: ['Efectivo', 'Transferencia'],
   redes: {
     instagram: 'https://www.instagram.com/voidarcadecy/',
@@ -43,13 +43,13 @@ export function fechaLarga(iso: string, conAnio = true): string {
 /** 12000 -> "$12.000" */
 export const pesos = (n: number): string => `$${String(n).replace(/\B(?=(\d{3})+$)/g, '.')}`;
 
-/** "21:00" -> "9:00 p.m." */
+/** "23:00" -> "11:00 p.m." */
 const hora12 = (h: string): string => {
   const [hh, mm] = h.split(':').map(Number);
   return `${hh % 12 || 12}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'a.m.' : 'p.m.'}`;
 };
 
-/** "10:00 a.m. a 9:00 p.m." (sale de negocio.horario). */
+/** "9:00 a.m. a 11:00 p.m." (sale de negocio.horario). */
 export const rangoHorario = `${hora12(negocio.horario.abre)} a ${hora12(negocio.horario.cierra)}`;
 
 /** Horas de atención al día. */

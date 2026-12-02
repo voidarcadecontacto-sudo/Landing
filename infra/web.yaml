@@ -174,7 +174,8 @@ Resources:
         var VIEJAS = {
           '/docs/menu-completo.pdf': '/#menu',
           '/docs/menu-comidas.pdf': '/#menu',
-          '/docs/menu-juegos.pdf': '/#tarifas'
+          '/docs/menu-juegos.pdf': '/#tarifas',
+          '/docs/fiestas-eventos.pdf': '/fiestas/'
         };
         var CARPETAS = ['/menu', '/simulador', '/fiestas', '/torneos', '/pase', '/staff'];
         function ir(codigo, destino) {

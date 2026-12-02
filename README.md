@@ -16,7 +16,7 @@ Incluye el **Pase VOID**: `/pase` para los clientes y `/staff` para el equipo.
 | `web/data/` | **Lo que cambia seguido**: precios, menú, horario, fiestas, torneos |
 | `config/temporada.json` | Fechas del Pase VOID |
 | `fotos-galeria/` | Fotos de la galería |
-| `public/` | Archivos que se publican tal cual: imágenes, videos, PDF, cabeceras |
+| `public/` | Archivos que se publican tal cual: imágenes, videos, cabeceras |
 | `web/` | El resto de la página (Astro): `pages`, `components`, `styles`, `scripts` |
 | `api/`, `migrations/` | Reglas y base de datos del Pase VOID ([detalle](docs/pase-void.md)) |
 | `infra/` | Todo lo de AWS ([guía](infra/README.md)) |
@@ -55,9 +55,8 @@ precios van en pesos, sin puntos ni signo: `12000`.
 | Menú: comida, bebidas, snacks | `web/data/menu.ts` |
 | Horario | `web/data/negocio.ts` → `horario`: cambia `abre`, `cierra` **y** `texto` |
 | Teléfono de WhatsApp, dirección, mapa, redes | `web/data/negocio.ts` |
-| Paquetes de fiesta | `web/data/fiestas.ts` (y el PDF, si aplica) |
+| Paquetes de fiesta | `web/data/fiestas.ts` |
 | Torneos | `web/data/torneos.ts` (el más nuevo de primero) |
-| PDF de fiestas | Reemplaza `public/docs/fiestas-eventos.pdf` con el mismo nombre. Ninguna página lo enlaza; sigue publicado por si hay enlaces o QR viejos |
 | Colores | `web/styles/styles.css`, bloque `:root` |
 
 Después de cualquier cambio: `npm run verificar`, míralo con `npm run preview` y publica.

@@ -1,4 +1,5 @@
-# El menú ya no es un PDF: los enlaces y QR viejos llevan al menú de la página.
+# Ya no hay PDF: los enlaces y QR viejos llevan a la página.
 /docs/menu-completo.pdf /#menu 302
 /docs/menu-comidas.pdf /#menu 302
 /docs/menu-juegos.pdf /#tarifas 302
+/docs/fiestas-eventos.pdf /fiestas/ 302
