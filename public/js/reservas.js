@@ -51,8 +51,11 @@
     var url = 'https://wa.me/' + TELEFONO + '?text=' + encodeURIComponent(mensaje());
 
     /* En móvil el deep link abre la app de WhatsApp; en escritorio, WhatsApp Web.
-       Si el navegador bloquea la ventana nueva, navegamos en la misma pestaña. */
-    var w = window.open(url, '_blank', 'noopener');
-    if (!w) window.location.href = url;
+       Si el navegador bloquea la ventana nueva, navegamos en la misma pestaña.
+       Ojo: con 'noopener' window.open siempre devuelve null (así lo dice el estándar)
+       y la página navegaba además de abrir la pestaña; por eso se corta opener a mano. */
+    var w = window.open(url, '_blank');
+    if (w) w.opener = null;
+    else window.location.href = url;
   });
 })();

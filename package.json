@@ -1,0 +1,15 @@
+{
+  "name": "void-arcade-landing",
+  "private": true,
+  "type": "module",
+  "description": "Landing de Void Arcade + backend del Pase VOID (Cloudflare Worker + D1, o AWS: ver aws/README.md).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "dev:aws": "node aws/local.mjs",
+    "db:local": "wrangler d1 migrations apply void-pase --local",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.0"
+  }
+}

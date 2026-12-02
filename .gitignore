@@ -6,3 +6,17 @@ Thumbs.db
 # Se queda en tu computador, no en el repositorio. Las versiones optimizadas
 # para la web viven en img/ y esas sí se versionan.
 Landing cyber sala de juegos/
+
+# Backend del Pase VOID (Worker + D1)
+node_modules/
+.wrangler/
+.dev.vars
+
+# Originales pesados (fotos y videos crudos) de lo que ya salió optimizado en la web.
+fotos-galeria/originales/
+
+# Secretos de la versión AWS (los crea aws/publicar.sh)
+aws/.secretos
+
+# Fuentes que el dueño comparte (no van al repo público)
+/menu-voidarcade-*.pdf

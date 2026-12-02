@@ -3,22 +3,38 @@
 Landing page de Void Arcade: cyber, sala de juegos y simulador en Facatativá.
 En producción: <https://voidarcadecy.com>
 
-Sitio **estático**: HTML, CSS y JavaScript plano. Sin framework, sin `npm install`,
-sin paso de compilación. Los archivos de `public/` son exactamente los que se publican.
+La landing es **estática**: HTML, CSS y JavaScript plano, sin framework ni paso de
+compilación. Los archivos de `public/` son exactamente los que se publican.
+
+Además hay un pequeño backend para el **Pase VOID** (tarjeta de sellos virtual):
+un Cloudflare Worker (`src/`) con una base D1. Solo las rutas `/api/*` pasan por él;
+todo lo demás lo sirve Cloudflare directo. Reglas del programa y contrato de la API
+en [`docs/pase-void.md`](docs/pase-void.md).
+
+> ⚠️ **No hagas merge a `main` hasta crear la base D1** (sección
+> [Pase VOID](#pase-void-backend)). `main` publica solo, y sin la base el despliegue falla.
 
 ---
 
 ## Estructura
 
 ```
-wrangler.jsonc         Configuración de despliegue de Cloudflare. No lleva código de Worker.
+wrangler.jsonc         Configuración de Cloudflare: assets, Worker, base D1 y temporada.
+package.json           Solo trae wrangler (para el backend local) y los comandos npm.
+src/                   Worker del Pase VOID: worker.js (rutas), reglas.js, db.js, auth.js.
+migrations/            Esquema de la base D1 (se aplican en orden).
+test/                  Pruebas: reglas.test.js (unitarias) y smoke.mjs (integración).
+docs/pase-void.md      Reglas del Pase VOID, historias de IG y contrato de la API.
 public/                Todo lo que se publica. Esta carpeta es la raíz del sitio.
-├── index.html         La página. Contenido, metadatos SEO y datos estructurados.
+├── index.html         La landing. Contenido, metadatos SEO y datos estructurados.
+├── pase/              /pase: el cliente consulta sus sellos y el ranking.
+├── staff/             /staff: panel del equipo (PIN). No se indexa.
 ├── 404.html           Página de error.
-├── css/styles.css     Estilos. Colores y tipografías arriba, en :root.
-├── js/reservas.js     Arma el mensaje de WhatsApp del formulario.
-├── img/               Fotos en WebP (dos tamaños c/u) + logo e iconos.
-├── fonts/             Archivo Black y Barlow auto-hospedadas.
+├── css/               styles.css (tokens en :root y componentes), pase.css, staff.css.
+├── js/                landing.js, reservas.js (WhatsApp del formulario), pase.js, staff.js.
+├── img/               Fotos en WebP (dos tamaños c/u) + logo e iconos. img/sitio/ = fotos
+│                      de las secciones (cartas del inicio, tarifas, menú).
+├── fonts/             Outfit (títulos) y Barlow (texto), auto-hospedadas.
 ├── docs/              Menús en PDF.
 ├── _headers           Reglas de caché y seguridad que aplica Cloudflare.
 ├── robots.txt         Permite indexación y apunta al sitemap.
@@ -53,6 +69,61 @@ python3 -m http.server 8000
 ```
 
 Abre <http://localhost:8000>. Para detenerlo, `Ctrl + C`.
+
+Así ves la landing, pero `/pase` y `/staff` no van a tener datos: para eso necesitas
+el backend local (siguiente sección).
+
+---
+
+## Pase VOID (backend)
+
+### Probarlo en tu computador
+
+Necesitas Node.js 20 o más. Desde la carpeta del proyecto:
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars      # y cambia SETUP_KEY por una clave tuya
+npm run db:local                    # crea la base local y aplica migrations/
+npm run dev                         # http://localhost:8787
+```
+
+Antes del 3 de diciembre el sistema no deja registrar sellos (la temporada no ha
+empezado). Para probar igual: `npx wrangler dev --var PROGRAM_START:2026-11-01`.
+
+Abre <http://localhost:8787/staff/> en **Chrome** (Safari no guarda la cookie en
+`http://`). La primera vez sale el formulario de configuración: pones la `SETUP_KEY`,
+tu nombre, iniciales y un PIN de 6 a 8 dígitos, y quedas como admin. Desde la pestaña
+**Equipo** creas a los cajeros, cada uno con su propio PIN.
+
+Pruebas:
+
+```bash
+npm test                            # reglas del programa (unitarias)
+```
+
+La prueba de integración (`test/smoke.mjs`) recorre todo el flujo contra un servidor
+local con base vacía; las instrucciones están al inicio del archivo.
+
+### Ponerlo en producción (una sola vez)
+
+1. Inicia sesión en Cloudflare desde la terminal: `npx wrangler login`
+2. Crea la base: `npx wrangler d1 create void-pase`
+3. Copia el `database_id` que te devuelve y pégalo en `wrangler.jsonc`, en lugar de
+   `PENDIENTE-crear-con-wrangler-d1-create`.
+4. Crea las tablas en la base real: `npx wrangler d1 migrations apply void-pase --remote`
+5. Guarda la clave de configuración: `npx wrangler secret put SETUP_KEY`
+6. Ahora sí: merge a `main` y push. Cuando se publique, entra a
+   <https://voidarcadecy.com/staff/> y crea el primer admin con esa clave.
+7. Recomendado: en Cloudflare → **Security** → **WAF** → **Rate limiting rules**, una
+   regla para `/api/staff/login` (10 por minuto por IP). El plan gratis incluye una.
+
+Si en el futuro se agrega una migración nueva en `migrations/`, repite el paso 4.
+
+### Cambiar la temporada
+
+Las fechas están en `wrangler.jsonc` → `vars` (`PROGRAM_START` y `PROGRAM_END`, en hora
+de Bogotá). Fuera de esas fechas no se registran sellos, canjes ni historias.
 
 ---
 
@@ -137,11 +208,17 @@ Los precios también están en los datos estructurados (el bloque `application/l
 al inicio del archivo). Eso es lo que Google lee: si cambias un precio importante,
 actualízalo ahí también.
 
-**PDFs de menús y fiestas** → reemplaza los archivos en `public/docs/` manteniendo
-el mismo nombre (`menu-juegos.pdf`, `menu-comidas.pdf`, `fiestas-eventos.pdf`) y los
-enlaces siguen funcionando solos.
+**Menú** → sección `#menu` de `public/index.html`, como texto. Ya no hay PDF: los enlaces viejos
+(`/docs/menu-*.pdf`) redirigen al menú de la página con `public/_redirects`. El último menú
+cargado es el de diciembre de 2026.
+
+**PDF de fiestas** → reemplaza `public/docs/fiestas-eventos.pdf` con el mismo nombre.
 
 **Colores** → arriba de `public/css/styles.css`, en el bloque `:root`.
+
+**Promo de temporada** (sección `#temporada`: cuenta regresiva, historia de IG y Pase
+VOID) → en `public/index.html`. La cuenta regresiva toma las fechas de los atributos
+`data-start` y `data-end` del bloque `.countdown` y se oculta sola cuando termina la temporada.
 
 **Número de WhatsApp** → está en `public/js/reservas.js` (constante `TELEFONO`) y
 varias veces en `public/index.html`:
@@ -208,8 +285,11 @@ En un par de minutos está en <https://voidarcadecy.com>.
 - **Quitar una foto:** bórrala de `fotos-galeria/` y corre el comando. El script
   limpia solo los archivos que quedaron sueltos.
 - **Reordenar:** cambia los números del inicio del nombre y corre el comando.
+- **Dejarla fuera sin borrarla:** pon `!` al inicio de su línea en
+  `descripciones.txt`. Sirve para no repetir en la galería fotos que ya salen en otras
+  secciones (cartas del inicio, tarifas, menú).
 
-La regla es simple: **lo que esté en `fotos-galeria/` es lo que sale en la web.**
+La regla es simple: **lo que esté en `fotos-galeria/` (sin `!`) es lo que sale en la web.**
 
 ### Si una foto queda mal encuadrada
 
@@ -232,6 +312,21 @@ galería en `index.html`.
 
 Las fotos de las **tarjetas de evento** (`ganadores`, `evento-lleno`) no son parte
 de este flujo — llevan título y texto, así que se editan a mano en `index.html`.
+
+### Videos cortos
+
+Debajo de la galería hay tres clips sin sonido (`public/video/*.mp4`, con su foto de
+portada `.webp` del mismo nombre). No los toca el script: el bloque `.clips` se edita a mano
+en `index.html`. Cada uno dura 6 segundos, va a 540×720 y pesa menos de 320 KB. Se descargan
+solo cuando entran en pantalla, y no arrancan solos si el visitante tiene ahorro de datos o
+movimiento reducido. Para uno nuevo, parte de esto (ajusta `-ss` y `crop`):
+
+```bash
+ffmpeg -ss 0 -t 6 -i original.MOV -an -vf "crop=1080:1440:0:300,scale=540:720,fps=24,format=yuv420p" -map_metadata -1 -c:v libx264 -preset veryslow -crf 28 -movflags +faststart public/video/nombre.mp4
+```
+
+Los archivos crudos de lo que sí se usó quedan en `fotos-galeria/originales/`, que no se
+sube a Git ni a la web.
 
 > Las fotos en `fotos-galeria/` están guardadas a 2000px y sí se versionan en Git.
 > Eso las respalda en GitHub y permite regenerar todo desde cero.
@@ -256,20 +351,21 @@ Falta lo que solo puedes hacer tú, y **pesa más que el sitio web** para un neg
    la cantidad y frecuencia de reseñas es de los factores más fuertes en búsqueda local.
 4. **Mantén el sitio vivo.** Actualiza precios y eventos cuando cambien.
 
-Cuando pase el torneo de FC 26, actualiza o quita el bloque `Event` del JSON-LD en
-`index.html` — un evento vencido no ayuda.
+Cuando anuncies un torneo nuevo, actualiza la tarjeta de torneos en `index.html`
+(hoy dice "Ya se jugó" para el de FC 26).
 
 ---
 
 ## Rendimiento
 
-Las fotos originales pesaban 139 MB. En WebP y dos tamaños, la galería completa quedó
-en 603 KB, y solo se descarga si el visitante baja hasta ella (`loading="lazy"`).
+Las fotos originales pesaban 139 MB. En WebP y dos tamaños pesan unos cientos de KB,
+y solo se descargan si el visitante baja hasta ellas (`loading="lazy"`).
 
 Lo que carga un celular al abrir la página por primera vez: **~64 KB**.
 
 Las tipografías están auto-hospedadas en `public/fonts/` en vez de pedirlas al CDN de
-Google: una conexión menos y el texto aparece antes.
+Google: una conexión menos y el texto aparece antes. Las fotos de las cartas del inicio
+solo se cargan en pantallas anchas: el celular no las descarga.
 
 ---
 

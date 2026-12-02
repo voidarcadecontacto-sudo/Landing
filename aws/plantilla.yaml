@@ -1,0 +1,241 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Void Arcade - landing estatica (S3 + CloudFront) y API del Pase VOID (Lambda + SQLite en S3)
+
+Parameters:
+  OrigenSecreto: { Type: String, NoEcho: true, MinLength: 32 }
+  SetupKey: { Type: String, NoEcho: true, MinLength: 12 }
+  Dominios: { Type: CommaDelimitedList, Default: '', Description: 'Vacio = solo la URL de CloudFront' }
+  CertificadoArn: { Type: String, Default: '', Description: 'Certificado ACM en us-east-1 para los dominios' }
+
+Conditions:
+  ConDominio: !Not [!Equals [!Ref CertificadoArn, '']]
+
+Resources:
+  # ---------- Archivos de la pagina ----------
+  Sitio:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  SitioPolitica:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Sitio
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub '${Sitio.Arn}/*'
+            Condition: { StringEquals: { AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${Cdn}' } }
+
+  # ---------- Base de datos: un archivo SQLite con historial de 30 dias ----------
+  Base:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          - { Id: historial, Status: Enabled, NoncurrentVersionExpiration: { NoncurrentDays: 30 } }
+
+  # ---------- API ----------
+  Rol:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: base
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - { Effect: Allow, Action: [s3:GetObject, s3:PutObject], Resource: !Sub '${Base.Arn}/pase.sqlite' }
+              # Sin esto S3 responde 403 (no 404) cuando la base todavia no existe.
+              - { Effect: Allow, Action: s3:ListBucket, Resource: !GetAtt Base.Arn }
+  Registros:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-api', RetentionInDays: 30 }
+  Funcion:
+    Type: AWS::Lambda::Function
+    DependsOn: Registros
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-api'
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      Handler: aws/lambda.handler
+      MemorySize: 1024
+      Timeout: 20
+      Role: !GetAtt Rol.Arn
+      Code: { ZipFile: 'exports.handler = async () => ({ statusCode: 503 });' } # publicar.sh sube el codigo real
+      Environment:
+        Variables:
+          DB_BUCKET: !Ref Base
+          ORIGEN_SECRETO: !Ref OrigenSecreto
+          SETUP_KEY: !Ref SetupKey
+          # Temporada, inclusive y en hora de Bogota. Cambiala aqui y corre publicar.sh.
+          PROGRAM_START: '2026-12-03'
+          PROGRAM_END: '2027-01-12'
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties: { Name: !Sub '${AWS::StackName}-api', ProtocolType: HTTP }
+  Integracion:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties: { ApiId: !Ref Api, IntegrationType: AWS_PROXY, IntegrationUri: !GetAtt Funcion.Arn, PayloadFormatVersion: '2.0' }
+  RutaPublica:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: 'ANY /api/pase/{proxy+}', Target: !Sub 'integrations/${Integracion}' }
+  RutaResto:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: 'ANY /api/{proxy+}', Target: !Sub 'integrations/${Integracion}' }
+  Etapa:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: [RutaPublica, RutaResto]
+    Properties:
+      ApiId: !Ref Api
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings: { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 }
+      # Tope aparte para lo publico: un abuso aqui no frena el panel del equipo.
+      RouteSettings:
+        'ANY /api/pase/{proxy+}': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+  Permiso:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Funcion
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*'
+
+  # ---------- CloudFront ----------
+  Acceso:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig: { Name: !Sub '${AWS::StackName}-sitio', OriginAccessControlOriginType: s3, SigningBehavior: always, SigningProtocol: sigv4 }
+  Rutas:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub '${AWS::StackName}-rutas'
+      AutoPublish: true
+      FunctionConfig: { Comment: Carpetas a index.html y redirecciones, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function ir(a) {
+          return { statusCode: 302, statusDescription: 'Found', headers: { location: { value: a } } };
+        }
+        function handler(event) {
+          var r = event.request, u = r.uri;
+          if (u === '/docs/menu-completo.pdf' || u === '/docs/menu-comidas.pdf') return ir('/#menu');
+          if (u === '/docs/menu-juegos.pdf') return ir('/#tarifas');
+          if (u === '/pase' || u === '/staff') return ir(u + '/');
+          if (u.charAt(u.length - 1) === '/') r.uri = u + 'index.html';
+          return r;
+        }
+  Ip:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub '${AWS::StackName}-ip'
+      AutoPublish: true
+      FunctionConfig: { Comment: IP real del visitante para los limites de intentos, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function handler(event) {
+          event.request.headers['x-ip-visitante'] = { value: event.viewer.ip };
+          return event.request;
+        }
+  CabecerasSitio:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub '${AWS::StackName}-sitio'
+        SecurityHeadersConfig:
+          ContentTypeOptions: { Override: true }
+          FrameOptions: { FrameOption: SAMEORIGIN, Override: true }
+          ReferrerPolicy: { ReferrerPolicy: strict-origin-when-cross-origin, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, Override: true }
+        CustomHeadersConfig:
+          Items: [{ Header: Permissions-Policy, Value: 'geolocation=(), microphone=(), camera=()', Override: true }]
+  CabecerasStaff:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub '${AWS::StackName}-staff'
+        SecurityHeadersConfig:
+          ContentTypeOptions: { Override: true }
+          FrameOptions: { FrameOption: DENY, Override: true }
+          ReferrerPolicy: { ReferrerPolicy: strict-origin-when-cross-origin, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, Override: true }
+          ContentSecurityPolicy:
+            Override: true
+            ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        CustomHeadersConfig:
+          Items:
+            - { Header: X-Robots-Tag, Value: 'noindex, nofollow', Override: true }
+            - { Header: Cache-Control, Value: no-store, Override: true }
+            - { Header: Permissions-Policy, Value: 'geolocation=(), microphone=(), camera=()', Override: true }
+  Cdn:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Void Arcade
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_All # incluye los puntos de presencia de Suramerica
+        DefaultRootObject: index.html
+        Aliases: !If [ConDominio, !Ref Dominios, !Ref AWS::NoValue]
+        ViewerCertificate: !If
+          - ConDominio
+          - { AcmCertificateArn: !Ref CertificadoArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+          - { CloudFrontDefaultCertificate: true }
+        Origins:
+          - Id: sitio
+            DomainName: !GetAtt Sitio.RegionalDomainName
+            OriginAccessControlId: !GetAtt Acceso.Id
+            S3OriginConfig: { OriginAccessIdentity: '' }
+          - Id: api
+            DomainName: !Sub '${Api}.execute-api.${AWS::Region}.amazonaws.com'
+            CustomOriginConfig: { OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2] }
+            OriginCustomHeaders: [{ HeaderName: x-origen-secreto, HeaderValue: !Ref OrigenSecreto }]
+        DefaultCacheBehavior:
+          TargetOriginId: sitio
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # CachingOptimized
+          ResponseHeadersPolicyId: !Ref CabecerasSitio
+          FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt Rutas.FunctionARN }]
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # AllViewerExceptHostHeader
+            FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt Ip.FunctionARN }]
+          - PathPattern: /staff*
+            TargetOriginId: sitio
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            ResponseHeadersPolicyId: !Ref CabecerasStaff
+            FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt Rutas.FunctionARN }]
+        CustomErrorResponses:
+          # S3 privado responde 403 cuando un archivo no existe.
+          - { ErrorCode: 403, ResponseCode: 404, ResponsePagePath: /404.html, ErrorCachingMinTTL: 60 }
+
+Outputs:
+  Url: { Value: !Sub 'https://${Cdn.DomainName}' }
+  CdnId: { Value: !Ref Cdn }
+  SitioBucket: { Value: !Ref Sitio }
+  BaseBucket: { Value: !Ref Base }
+  FuncionNombre: { Value: !Ref Funcion }

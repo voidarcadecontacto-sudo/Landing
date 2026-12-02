@@ -1,0 +1,3 @@
+# Copia este archivo como .dev.vars (está en .gitignore) para wrangler dev.
+# Clave para crear el primer admin con POST /api/staff/setup. Cámbiala.
+SETUP_KEY=cambia-esto

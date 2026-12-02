@@ -1,0 +1,26 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "void-local",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "wrangler",
+        "dev",
+        "--port",
+        "8787",
+        "--var",
+        "PROGRAM_START:2026-11-01"
+      ],
+      "port": 8787
+    },
+    {
+      "name": "void-aws-local",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "aws/local.mjs"
+      ],
+      "port": 8788
+    }
+  ]
+}

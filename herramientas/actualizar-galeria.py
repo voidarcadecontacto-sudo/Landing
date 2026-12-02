@@ -46,14 +46,19 @@ def slug(nombre):
 
 
 def leer_manifiesto():
-    """Devuelve {archivo: (descripcion, (vf, hf, zoom))}."""
-    datos = {}
+    """Devuelve ({archivo: (descripcion, (vf, hf, zoom))}, {archivos fuera de la galería}).
+    Una línea que empieza con ! deja la foto en la carpeta pero fuera de la galería
+    (por ejemplo, porque ya sale en otra sección de la página)."""
+    datos, fuera = {}, set()
     if not os.path.exists(MANIFIESTO):
-        return datos
+        return datos, fuera
     for n, linea in enumerate(open(MANIFIESTO, encoding="utf-8"), 1):
         linea = linea.strip()
         if not linea or linea.startswith("#"):
             continue
+        if linea.startswith("!"):
+            fuera.add(linea[1:].split("|")[0].strip())
+            linea = linea[1:].strip()
         partes = [p.strip() for p in linea.split("|")]
         if len(partes) < 2 or not partes[1]:
             print(f"{AMARILLO}  aviso: línea {n} de descripciones.txt sin descripción, se ignora{FIN}")
@@ -69,7 +74,7 @@ def leer_manifiesto():
             except ValueError:
                 print(f"{AMARILLO}  aviso: recorte inválido en línea {n}, uso el centro{FIN}")
         datos[archivo] = (descripcion, (vf, hf, zoom))
-    return datos
+    return datos, fuera
 
 
 def recortar(im, ar, hf=0.5, vf=0.5, zoom=1.0):
@@ -90,6 +95,27 @@ def recortar(im, ar, hf=0.5, vf=0.5, zoom=1.0):
     return im.crop((0, y, w, y + nh))
 
 
+def filas(n):
+    """Reparte n fotos en filas de 2 y 3 alternadas, sin dejar huecos.
+    7 -> [2, 3, 2] · 6 -> [3, 3] · 5 -> [2, 3] · 3 -> [3] · 1 -> [1]"""
+    if n <= 3:
+        return [n] if n else []
+    if n == 6:
+        return [3, 3]
+    resultado, quedan, siguiente = [], n, 2
+    while quedan > 0:
+        if quedan <= 3:
+            resultado.append(quedan)
+            break
+        if quedan == 4:
+            resultado += [2, 2]
+            break
+        resultado.append(siguiente)
+        quedan -= siguiente
+        siguiente = 5 - siguiente
+    return resultado
+
+
 def main():
     if not os.path.isdir(ORIGEN):
         sys.exit(f"{ROJO}No existe la carpeta {ORIGEN}{FIN}")
@@ -101,7 +127,12 @@ def main():
     if not archivos:
         sys.exit(f"{ROJO}No hay fotos en fotos-galeria/. No cambio nada.{FIN}")
 
-    manifiesto = leer_manifiesto()
+    manifiesto, fuera = leer_manifiesto()
+    for archivo in sorted(fuera & set(archivos)):
+        print(f"{GRIS}  {archivo}: marcada con ! en descripciones.txt, queda fuera de la galería{FIN}")
+    archivos = [f for f in archivos if f not in fuera]
+    if not archivos:
+        sys.exit(f"{ROJO}Todas las fotos están marcadas con !. No cambio nada.{FIN}")
     os.makedirs(DESTINO, exist_ok=True)
 
     print(f"\n{GRIS}Procesando {len(archivos)} fotos de fotos-galeria/{FIN}\n")
@@ -176,27 +207,39 @@ def main():
         sys.exit(f"{ROJO}No encontré los marcadores GALERIA:INICIO / GALERIA:FIN"
                  f" en public/index.html{FIN}")
 
-    sizes = "(min-width: 1112px) 253px, (min-width: 700px) 33vw, calc(100vw - 32px)"
-    filas = []
-    for nombre, descripcion in tarjetas:
+    # Cada fila de la galería lleva 2 o 3 fotos (o 1 si solo hay una), para que
+    # nunca quede un hueco. En una grilla de 6 columnas: 2 por fila = 3 columnas
+    # cada una (--w3), 3 por fila = 2 columnas (--w2), 1 sola = 6 (--w6).
+    # En el celular la galería es un carrusel horizontal y esto no aplica.
+    tamanos = {
+        6: "(min-width: 1240px) 1180px, (min-width: 760px) calc(100vw - 64px), 84vw",
+        3: "(min-width: 1240px) 584px, (min-width: 760px) 50vw, 84vw",
+        2: "(min-width: 1240px) 386px, (min-width: 760px) 33vw, 84vw",
+    }
+    spans = []
+    for fotos_fila in filas(len(tarjetas)):
+        spans += [6 // fotos_fila] * fotos_fila
+
+    filas_html = []
+    for (nombre, descripcion), span in zip(tarjetas, spans):
         alt = descripcion.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
-        filas.append(
-            f'      <div class="shot">\n'
+        filas_html.append(
+            f'      <figure class="gallery__item gallery__item--w{span}">\n'
             f'        <img src="/img/fotos/{nombre}-400.webp"\n'
             f'             srcset="/img/fotos/{nombre}-400.webp 400w,'
             f' /img/fotos/{nombre}-800.webp 800w"\n'
-            f'             sizes="{sizes}"\n'
+            f'             sizes="{tamanos[span]}"\n'
             f'             width="800" height="600" loading="lazy" decoding="async"\n'
             f'             alt="{alt}">\n'
-            f'      </div>'
+            f'      </figure>'
         )
 
     bloque = (
-        '<!-- GALERIA:INICIO — generado por herramientas/actualizar-galeria.py\n'
+        '<!-- GALERIA:INICIO · generado por herramientas/actualizar-galeria.py\n'
         '         No edites esto a mano: se reescribe completo en cada ejecución.\n'
         '         Para cambiar las fotos, edita fotos-galeria/ y corre ./actualizar-galeria.sh -->\n'
-        '    <div class="grid grid--gallery">\n'
-        + "\n".join(filas) + "\n"
+        '    <div class="gallery" tabindex="0" role="region" aria-label="Galería de fotos">\n'
+        + "\n".join(filas_html) + "\n"
         '    </div>\n'
         '    '
     )

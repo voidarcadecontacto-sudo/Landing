@@ -1,12 +1,56 @@
 {
-  // Configuración de Cloudflare Workers para un sitio 100% estático.
-  // No hay código de Worker: solo se sirven los archivos de public/.
+  // Configuración de Cloudflare Workers: landing estática + API del Pase VOID.
+  // Los archivos de public/ se sirven tal cual; solo /api/* pasa por el Worker (src/worker.js).
   // El asistente de Cloudflare ejecuta `npx wrangler deploy` y lee este archivo.
   "name": "landing",
   "compatibility_date": "2026-08-22",
+
+  // Código del Worker (router de la API). Wrangler lo empaqueta solo: no hay build propio.
+  "main": "src/worker.js",
+
   "assets": {
     "directory": "./public",
+    // Nombre con el que el Worker puede servir archivos de public/ (env.ASSETS).
+    "binding": "ASSETS",
+    // Solo estas rutas pasan primero por el Worker. Todo lo demás (HTML, CSS, fotos)
+    // lo sirve Cloudflare directo, sin gastar invocaciones del Worker.
+    "run_worker_first": ["/api/*"],
     // Sirve public/404.html con código HTTP 404 cuando la ruta no existe.
     "not_found_handling": "404-page"
+  },
+
+  // Base de datos D1 (SQLite) del Pase VOID: jugadores, tarjetas, sellos, canjes,
+  // historias y equipo. En local se crea sola con `npm run db:local`.
+  // Para producción, el dueño la crea una vez con:
+  //   npx wrangler d1 create void-pase
+  // y pega aquí el "database_id" que devuelve ese comando.
+  "d1_databases": [
+    {
+      // Nombre con el que el código usa la base (env.DB).
+      "binding": "DB",
+      "database_name": "void-pase",
+      "database_id": "PENDIENTE-crear-con-wrangler-d1-create",
+      // Carpeta con los cambios de esquema. Se aplican con
+      // `npx wrangler d1 migrations apply void-pase --local` (o --remote en producción).
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Variables visibles para el Worker (no son secretas).
+  // Temporada del Pase VOID, inclusive y en hora de Bogotá. Fuera de estas fechas
+  // no se registran sellos, canjes ni historias. Para probar fuera de fecha en local:
+  //   npx wrangler dev --var PROGRAM_START:2026-11-01
+  //
+  // DEV_NOW (solo pruebas locales, NUNCA aquí ni en producción): si se define con
+  //   --var DEV_NOW:2026-12-05
+  // reemplaza el "ahora" del negocio, y además cada petición puede moverlo con la
+  // cabecera X-Dev-Now (ISO, p. ej. 2026-12-05T15:00 = hora de Bogotá). Sin DEV_NOW,
+  // la cabecera se ignora. Las sesiones y el bloqueo de PIN siempre usan el reloj real.
+  //
+  // SETUP_KEY es secreta (crea el primer admin): en local va en .dev.vars
+  // (copia .dev.vars.example) y en producción con `npx wrangler secret put SETUP_KEY`.
+  "vars": {
+    "PROGRAM_START": "2026-12-03",
+    "PROGRAM_END": "2027-01-12"
   }
 }

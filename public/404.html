@@ -6,41 +6,34 @@
 <title>Página no encontrada | Void Arcade</title>
 <meta name="description" content="Esta página no existe. Vuelve al inicio de Void Arcade para ver tarifas, menú y horarios.">
 <meta name="robots" content="noindex, follow">
-<meta name="theme-color" content="#0E1A20">
+<meta name="theme-color" content="#141110">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
+<link rel="preload" href="/fonts/Outfit-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/styles.css">
 <style>
   .err {
-    min-height: 100svh; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; text-align: center;
-    gap: 18px; padding: 48px 16px;
-    background: radial-gradient(120% 90% at 50% 0%, #16323C 0%, var(--bg) 62%);
+    min-height: 100dvh; display: grid; align-content: center; justify-items: center;
+    gap: 18px; padding: 48px var(--gutter); text-align: center;
+    background: radial-gradient(70% 55% at 50% 0%, rgba(185, 67, 31, .28), transparent 70%), var(--c-bg);
   }
   .err__code {
-    margin: 0; font-family: var(--f-display);
-    font-size: clamp(64px, 22vw, 120px); line-height: .9; color: var(--accent);
+    font-family: var(--f-display); font-weight: 800; line-height: .85; letter-spacing: -.06em;
+    font-size: clamp(96px, 30vw, 220px); color: var(--c-accent);
   }
-  .err__title { margin: 0; font-family: var(--f-display); font-size: clamp(22px, 6vw, 32px); }
-  .err__actions { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+  .err__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+  @media (max-width: 479px) { .err__actions { width: 100%; } .err__actions .btn { width: 100%; } }
 </style>
 </head>
 <body>
   <main class="err">
-    <img src="/img/logo-256.webp" alt="Void Arcade" width="96" height="96" style="border-radius:50%">
-    <p class="err__code">404</p>
-    <h1 class="err__title">Esta página no existe</h1>
-    <p class="lead" style="max-width:380px">
-      Puede que el enlace esté viejo o mal escrito. Vuelve al inicio para ver tarifas,
-      menú, horarios y reservas.
-    </p>
+    <img src="/img/logo-256.webp" alt="Void Arcade" width="88" height="88" style="border-radius:50%">
+    <p class="err__code" aria-hidden="true">404</p>
+    <h1 class="title">Esta página <span class="title__accent">no existe</span></h1>
+    <p class="lead">Puede que el enlace esté viejo o mal escrito. Vuelve al inicio para ver tarifas, menú, horarios y reservas.</p>
     <div class="err__actions">
-      <a class="action action--primary" href="/">
-        <span class="action__label">Ir al inicio</span><span class="action__arrow">→</span>
-      </a>
-      <a class="action" href="https://wa.me/573103420856" target="_blank" rel="noopener">
-        <span class="action__label">Escríbenos por WhatsApp</span><span class="action__arrow">→</span>
-      </a>
+      <a class="btn btn--primary" href="/">Ir al inicio</a>
+      <a class="btn btn--ghost" href="https://wa.me/573103420856" target="_blank" rel="noopener">Escríbenos por WhatsApp</a>
     </div>
   </main>
 </body>

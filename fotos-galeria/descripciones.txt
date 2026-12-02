@@ -29,11 +29,25 @@
 #
 #  Corre ./actualizar-galeria.sh y mira el resultado. Si no te gusta,
 #  cambia el número y vuelve a correr. No se daña nada.
+#
+#  --- Opcional: dejar una foto fuera de la galería -----------------------
+#
+#  Pon ! al inicio de la línea. La foto se queda en esta carpeta, pero no
+#  sale en la galería. Sirve para no repetir fotos que ya aparecen en otras
+#  secciones (cartas del inicio, tarifas, menú). Para volver a mostrarla,
+#  quita el ! y corre ./actualizar-galeria.sh.
+#
+#      !01-sala-neon.webp | descripción | 0.42
 # ==========================================================================
 
-01-sala-neon.webp  | Sala de Void Arcade con luces neón moradas, sofás frente a dos pantallas de consola y un letrero que dice Eat Sleep Game Repeat | 0.42
-02-mario-kart.webp | Pantalla grande mostrando una partida de Mario Kart en Nintendo Switch | 0.30 0.62 0.62
-03-simulador.webp  | Jugadores en el simulador de carreras frente a una proyección de túnel de luces de neón | 0.40
+!01-sala-neon.webp  | Sala de Void Arcade con luces neón moradas, sofás frente a dos pantallas de consola y un letrero que dice Eat Sleep Game Repeat | 0.42
+!02-mario-kart.webp | Pantalla grande mostrando una partida de Mario Kart en Nintendo Switch | 0.30 0.62 0.62
+!03-simulador.webp  | Jugadores en el simulador de carreras frente a una proyección de túnel de luces de neón | 0.40
 04-consolas.webp   | Zona de consolas de Void Arcade con clientes sentados jugando bajo luces moradas | 0.50
 05-bebidas.webp    | Dos vasos de bebida escarchada con pitillos azules, brindando en la barra de Void Arcade | 0.66
 06-publico.webp    | Público sentado viendo un torneo en la sala de Void Arcade | 0.50
+!07-bubble-tea.jpg  | Vaso de bubble tea de taro con crema y perlas de tapioca, junto a un control de consola blanco bajo luz neón azul | 0.9 0.5
+08-letrero-neon.webp | Letrero de neón Eat Sleep Game Repeat encendido sobre una pared morada, entre las consolas de Void Arcade | 0.11
+09-bubble-tea-pc.webp | Bubble tea con tapioca sobre el escritorio de un PC gamer, con teclado iluminado y una lámpara de papel encendida | 0.50
+10-bubble-tea-manos.webp | Manos de una persona con saco azul de rayas sosteniendo un bubble tea con tapa de madera y pitillo azul | 0.62
+!11-ramen.webp | Plato de ramen con huevo, maíz y algas, con un gato de neón rosado al fondo (sale en el menú) | 0.45
