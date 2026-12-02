@@ -172,12 +172,14 @@ Resources:
         // Mismas reglas que public/_redirects (infra/revisar.mjs comprueba que coincidan).
         var DOMINIO = '${Dominio}';
         var VIEJAS = {
+          '/links': '/enlaces/',
+          '/links/': '/enlaces/',
           '/docs/menu-completo.pdf': '/#menu',
           '/docs/menu-comidas.pdf': '/#menu',
           '/docs/menu-juegos.pdf': '/#tarifas',
           '/docs/fiestas-eventos.pdf': '/fiestas/'
         };
-        var CARPETAS = ['/menu', '/simulador', '/fiestas', '/torneos', '/pase', '/staff'];
+        var CARPETAS = ['/menu', '/simulador', '/fiestas', '/torneos', '/enlaces', '/pase', '/staff'];
         function ir(codigo, destino) {
           return { statusCode: codigo, headers: { location: { value: destino } } };
         }

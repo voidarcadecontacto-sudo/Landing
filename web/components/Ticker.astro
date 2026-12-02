@@ -1,12 +1,22 @@
 ---
-// Lo que se juega en Void (texto, sin logos de terceros). La segunda lista es la copia
-// que hace continuo el desplazamiento.
+// Cinta diagonal: lo que se juega en Void (texto, sin logos de terceros). La segunda lista es
+// la copia que hace continuo el desplazamiento.
 import { juegos } from '../data/tarifas';
+import { negocio } from '../data/negocio';
+
+interface Props {
+  /** Segunda cinta de la página: solo adorno, los lectores de pantalla ya oyeron la primera. */
+  adorno?: boolean;
+}
+const { adorno = false } = Astro.props;
 ---
 
-<section class="ticker" aria-label="Consolas y juegos en Void Arcade">
-  <div class="ticker__track">
-    <ul class="ticker__list">{juegos.map((j) => <li>{j}</li>)}</ul>
-    <ul class="ticker__list" aria-hidden="true">{juegos.map((j) => <li>{j}</li>)}</ul>
+<section class="banda-caja" aria-hidden={adorno ? 'true' : undefined} aria-label={adorno ? undefined : 'Consolas y juegos en Void Arcade'}>
+  <div class="banda">
+    <p class="banda__marca" aria-hidden="true"><span class="wordmark">{negocio.nombre}</span></p>
+    <div class="banda__pista">
+      <ul class="banda__lista">{juegos.map((j) => <li>{j}</li>)}</ul>
+      <ul class="banda__lista" aria-hidden="true">{juegos.map((j) => <li>{j}</li>)}</ul>
+    </div>
   </div>
 </section>

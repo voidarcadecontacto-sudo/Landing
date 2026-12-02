@@ -3,7 +3,6 @@
 // frecuentes, enlaces a las demás páginas y pie.
 import Base from '../layouts/Base.astro';
 import Iconos from './Iconos.astro';
-import Icono from './Icono.astro';
 import Nav from './Nav.astro';
 import Preguntas from './Preguntas.astro';
 import Pie from './Pie.astro';
@@ -11,6 +10,7 @@ import BotonWhatsApp from './BotonWhatsApp.astro';
 import { paginas, type Pagina } from '../data/paginas';
 import type { Pregunta } from '../data/preguntas';
 import { nodoNegocio, nodoPagina, nodoSitio } from '../data/schema';
+import '../styles/secciones/interiores.css';
 
 interface Props {
   pagina: Pagina;
@@ -20,6 +20,17 @@ interface Props {
 }
 const { pagina, preguntas, schema = [] } = Astro.props;
 const otras = Object.values(paginas).filter((p) => p.ruta !== pagina.ruta);
+// Dibujo de cada página en "Sigue por aquí" (public/img/pixel); sin dibujo propio sale el mando.
+// Los que no miden 48px van en LADO.
+const dibujos: Record<string, string> = {
+  '/': 'logo-pixel',
+  '/menu/': 'com-ramen',
+  '/simulador/': 'est-simulador',
+  '/fiestas/': 'com-dulce',
+  '/torneos/': 'trofeo',
+  '/pase/': 'sello-horas',
+};
+const LADO: Record<string, number> = { 'logo-pixel': 64, trofeo: 40, 'sello-horas': 32 };
 ---
 
 <Base
@@ -35,17 +46,27 @@ const otras = Object.values(paginas).filter((p) => p.ruta !== pagina.ruta);
     <Preguntas lista={preguntas} />
     <section class="section section--deep" aria-labelledby="t-mas">
       <div class="wrap">
-        <div class="section__head"><h2 class="title" id="t-mas">Sigue por aquí</h2></div>
+        <div class="section__head section__head--centro">
+          <span class="sprite sprite--x2 cuadros flechas"></span>
+          <h2 class="title titulo" id="t-mas">Sigue <span class="title__accent">por aquí.</span></h2>
+        </div>
         <ul class="more">
           {
-            otras.map((p) => (
+            otras.map((p) => {
+              const dibujo = dibujos[p.ruta] ?? 'est-mando';
+              const lado = LADO[dibujo] ?? 48;
+              return (
               <li>
                 <a class="more__link" href={p.ruta}>
-                  <span class="more__name">{p.nombre}<Icono nombre="arrow" /></span>
-                  <span class="more__text">{p.resumen}</span>
+                  <span class="more__dibujo"><img class="sprite" src={`/img/pixel/${dibujo}.webp`} width={lado} height={lado} alt="" loading="lazy" /></span>
+                  <span>
+                    <span class="more__name">{p.nombre}</span>
+                    <span class="more__text">{p.resumen}</span>
+                  </span>
                 </a>
               </li>
-            ))
+              );
+            })
           }
         </ul>
       </div>

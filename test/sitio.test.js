@@ -214,6 +214,45 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
     assert.ok(!paginas.find((p) => p.ruta === '/404.html')?.indexable, 'La 404 debe existir y llevar noindex');
   });
 
+  test('/enlaces/ existe, no sale en Google y conserva los 10 accesos', () => {
+    const p = paginas.find((x) => x.ruta === '/enlaces/');
+    assert.ok(p && !p.indexable, '/enlaces/ debe existir y llevar noindex');
+    const botones = p.de('a').filter((a) => /\btree__item\b/.test(a.class)).map((a) => a.href);
+    assert.equal(new Set(botones).size, 10);
+    for (const red of ['wa.me', 'instagram.com', 'tiktok.com', 'facebook.com']) assert.ok(botones.some((h) => h.includes(red)), `falta ${red}`);
+  });
+
+  test('la portada abre con el titular, el lema y sus accesos', () => {
+    const p = paginas.find((x) => x.ruta === '/');
+    const hero = p.limpio.slice(p.limpio.indexOf('id="top"'), p.limpio.indexOf('</header>'));
+    for (const t of ['<h1', 'Facatativá', 'href="#tarifas"', 'href="/pase/"', 'href="/enlaces/"']) assert.ok(hero.includes(t), `al inicio le falta ${t}`);
+    for (const id of ['top', 'nosotros', 'horarios', 'temporada', 'countdown', 'galeria', 'tarifas', 'menu', 'fiestas', 'reservas', 'ubicacion']) assert.ok(p.ids.includes(id), `falta id="${id}"`);
+  });
+
+  test('entradillas: en letra pixelada solo las de 20 palabras o menos y sin cifras', () => {
+    porPagina(paginas, (p) => [...p.limpio.matchAll(/<p class="lead">([\s\S]*?)<\/p>/g)]
+      .map(([, t]) => decodificar(t.replace(/<[^>]+>/g, ' ')).trim())
+      .filter((t) => /\d/.test(t) || t.split(/\s+/).length > 20)
+      .map((t) => `usa class="lead lead--texto" en "${t.slice(0, 50)}…"`));
+  });
+
+  test('styles.css va primero: las secciones ajustan sobre la base', () => {
+    porPagina(paginas, (p) => {
+      const [base] = p.de('link').filter((l) => l.rel === 'stylesheet');
+      return base && leer(base.href.slice(1)).includes('--c-accent:') ? [] : ['la primera hoja de estilos no es la base'];
+    });
+  });
+
+  test('la palabra "cyber" no aparece en ningún texto', () => {
+    const mala = /\bcyber\b/i;
+    porPagina(paginas, (p) => [
+      ...(mala.test(`${p.titulo} ${p.texto}`) ? ['el texto dice "cyber"'] : []),
+      ...p.etiquetas.flatMap(({ a }) => ['content', 'alt', 'aria-label', 'title', 'placeholder'].filter((k) => mala.test(a[k] ?? '')).map((k) => `${k}="${a[k]}"`)),
+      ...(p.scripts.some((s) => mala.test(s.cuerpo)) ? ['los datos para Google dicen "cyber"'] : []),
+    ]);
+    sinFallas(archivos.filter((f) => /\.(txt|xml|webmanifest)$/.test(f) && mala.test(leer(f))));
+  });
+
   test('las fechas del Pase son las de config/temporada.json', () => {
     const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     const larga = (iso) => { const [a, m, d] = iso.split('-').map(Number); return `${d} de ${MESES[m - 1]} de ${a}`; };

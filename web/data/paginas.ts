@@ -1,7 +1,7 @@
 // Páginas que pueden salir en Google. De aquí salen los títulos, las descripciones, la ruta
 // de navegación, "Sigue por aquí", sitemap.xml y llms.txt. Si agregas una página, agrégala
 // aquí y en CARPETAS de infra/web.yaml. Límites: título 60 letras, descripción 155.
-import { fechaLarga, pesos, temporada } from './negocio';
+import { fechaLarga, negocio, pesos, temporada } from './negocio';
 import { estaciones, horaDesde, precioHora } from './tarifas';
 import { cocina, especialidad } from './menu';
 import { paquetes } from './fiestas';
@@ -29,7 +29,7 @@ export const paginas = {
   inicio: {
     ruta: '/',
     nombre: 'Inicio',
-    titulo: 'Void Arcade | Cyber y sala de juegos en Facatativá',
+    titulo: `Void Arcade | ${negocio.lema}`,
     descripcion: `Sala de juegos en Facatativá: Xbox, Nintendo Switch 2, PC gamer y simulador de carreras desde ${pesos(horaDesde)} la hora. Abierto todos los días.`,
     resumen: 'Tarifas de todas las estaciones, fotos del lugar, reservas y cómo llegar.',
     fuentes: ['web/pages/index.astro', 'web/components', 'web/data', 'config/temporada.json'],

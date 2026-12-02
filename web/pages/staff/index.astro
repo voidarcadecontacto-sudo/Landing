@@ -1,6 +1,8 @@
 ---
 // Panel interno del equipo (Pase VOID). Nunca en buscadores: también lo dicen public/_headers y robots.txt.
 import Base from '../../layouts/Base.astro';
+import Icono from '../../components/Icono.astro';
+import Iconos from '../../components/Iconos.astro';
 import '../../styles/staff.css';
 import { negocio } from '../../data/negocio';
 
@@ -21,31 +23,25 @@ const dominio = new URL(negocio.url).host;
   <meta name="format-detection" content="telephone=no" />
 </Fragment>
 <a class="skip" href="#main">Saltar al contenido</a>
-{/* Iconos. Controles, comida e Instagram: trazados propios del sitio. Estrella, flecha, tiquete y reloj: Phosphor Icons (MIT). */}
-<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
-  <symbol id="i-ctrl" viewBox="0 0 24 24"><path d="M7 6h10a5 5 0 0 1 5 5v2a5 5 0 0 1-5 5c-1.6 0-2.4-.7-3.2-1.4-.5-.5-1-.9-1.8-.9s-1.3.4-1.8.9C9.4 17.3 8.6 18 7 18a5 5 0 0 1-5-5v-2a5 5 0 0 1 5-5Zm-.5 3v1.5H5v1h1.5V13h1v-1.5H9v-1H7.5V9h-1Zm10 .5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm-2 2.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2Z"/></symbol>
-  <symbol id="i-food" viewBox="0 0 24 24"><path d="M6 2h2v9a2 2 0 0 1-1 1.7V22H5V12.7A2 2 0 0 1 4 11V2h2Zm11 0c2 0 3 2.5 3 6 0 2.6-.8 4.3-2 5v9h-2V13c-1.2-.7-2-2.4-2-5 0-3.5 1-6 3-6Z"/></symbol>
-  <symbol id="i-ig" viewBox="0 0 24 24"><path d="M12 2.2c3.2 0 3.6 0 4.9.1 1.2 0 1.8.2 2.2.4.6.2 1 .5 1.4 1 .5.4.8.8 1 1.4.2.4.4 1 .4 2.2.1 1.3.1 1.7.1 4.9s0 3.6-.1 4.9c0 1.2-.2 1.8-.4 2.2-.2.6-.5 1-1 1.4-.4.5-.8.8-1.4 1-.4.2-1 .4-2.2.4-1.3.1-1.7.1-4.9.1s-3.6 0-4.9-.1c-1.2 0-1.8-.2-2.2-.4-.6-.2-1-.5-1.4-1-.5-.4-.8-.8-1-1.4-.2-.4-.4-1-.4-2.2C2.2 15.6 2.2 15.2 2.2 12s0-3.6.1-4.9c0-1.2.2-1.8.4-2.2.2-.6.5-1 1-1.4.4-.5.8-.8 1.4-1 .4-.2 1-.4 2.2-.4C8.4 2.2 8.8 2.2 12 2.2Zm0 3.4A6.4 6.4 0 1 0 18.4 12 6.4 6.4 0 0 0 12 5.6Zm0 10.6A4.2 4.2 0 1 1 16.2 12 4.2 4.2 0 0 1 12 16.2Zm6.7-10.9a1.5 1.5 0 1 1-1.5-1.5 1.5 1.5 0 0 1 1.5 1.5Z"/></symbol>
-  <symbol id="i-star" viewBox="0 0 256 256"><path d="M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.360,16.360,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z"/></symbol>
-  <symbol id="i-arrow" viewBox="0 0 256 256"><path d="M224.49,136.49l-72,72a12,12,0,0,1-17-17L187,140H40a12,12,0,0,1,0-24H187L135.51,64.48a12,12,0,0,1,17-17l72,72A12,12,0,0,1,224.49,136.49Z"/></symbol>
-  <symbol id="i-ticket" viewBox="0 0 256 256"><path d="M232,104a8,8,0,0,0,8-8V64a16,16,0,0,0-16-16H32A16,16,0,0,0,16,64V96a8,8,0,0,0,8,8,24,24,0,0,1,0,48,8,8,0,0,0-8,8v32a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V160a8,8,0,0,0-8-8,24,24,0,0,1,0-48ZM32,167.2a40,40,0,0,0,0-78.4V64H88V192H32Z"/></symbol>
-  <symbol id="i-clock" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm56,112H128a8,8,0,0,1-8-8V72a8,8,0,0,1,16,0v48h48a8,8,0,0,1,0,16Z"/></symbol>
-  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 20h18v2H3v-2Zm2-9h3.5v7H5v-7Zm5.25-7h3.5v14h-3.5V4Zm5.25 5H19v9h-3.5V9Z"/></symbol>
-  <symbol id="i-team" viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm7.5 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM1 20c0-3.3 3.6-6 8-6s8 2.7 8 6v1H1v-1Zm17.6-5.7c2.6.5 4.4 2.3 4.4 4.7v1h-4v-1c0-1.8-.5-3.4-1.4-4.7l1 0Z"/></symbol>
+<Iconos />
+{/* Iconos que solo usa el panel, en la misma cuadrícula de 16 x 16. */}
+<svg class="iconos" width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="i-chart" viewBox="0 0 16 16"><path d="M11 1h4v12H11zM6 4h4v9H6zM1 8h4v5H1zM0 14h16v2H0z"/></symbol>
+  <symbol id="i-team" viewBox="0 0 16 16"><path d="M3 1h4v6H3zM2 2h1v4H2zM7 2h1v4H7zM10 2h4v5H10zM9 3h1v3H9zM14 3h1v3H14zM2 8h6v7H2zM1 9h1v6H1zM8 9h1v6H8zM10 9h5v1H10zM0 10h1v5H0zM9 10h1v5H9zM11 10h5v5H11z"/></symbol>
 </svg>
 {/* Avisos rápidos (éxito y error) */}
 <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
 {/* CARGANDO */}
 <section class="gate" id="v-boot" aria-label="Cargando">
   <div class="gate__box gate__box--plain">
-    <img class="gate__logo" src="/img/logo-96.webp" alt="" width="64" height="64">
+    <img class="gate__logo sprite" src="/img/pixel/logo-pixel.webp" alt="" width="64" height="64">
     <p class="note">Cargando el panel…</p>
   </div>
 </section>
 {/* PRIMER USO */}
 <section class="gate" id="v-setup" hidden aria-labelledby="t-setup">
   <div class="gate__box card card--raised">
-    <img class="gate__logo" src="/img/logo-96.webp" alt="" width="64" height="64">
+    <img class="gate__logo sprite" src="/img/pixel/logo-pixel.webp" alt="" width="64" height="64">
     <h1 class="gate__title" id="t-setup">Configura el <span class="title__accent">panel</span></h1>
     <p class="body-text">Es la primera vez que se usa. Crea la cuenta del administrador con la clave de instalación (SETUP_KEY) que tiene el dueño.</p>
     <form class="form" id="f-setup" novalidate>
@@ -83,7 +79,7 @@ const dominio = new URL(negocio.url).host;
 {/* INGRESO CON PIN */}
 <section class="gate" id="v-login" hidden aria-labelledby="t-login">
   <div class="gate__box gate__box--plain">
-    <img class="gate__logo" src="/img/logo-96.webp" alt="" width="64" height="64">
+    <img class="gate__logo sprite" src="/img/pixel/logo-pixel.webp" alt="" width="64" height="64">
     <h1 class="gate__title" id="t-login">Panel del <span class="title__accent">equipo</span></h1>
     <p class="banner banner--warn" id="login-banner" role="status" hidden></p>
     <p class="note">Escribe tu PIN y toca Entrar.</p>
@@ -94,18 +90,18 @@ const dominio = new URL(negocio.url).host;
       <input class="pin__input" id="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off">
       <div class="pin__dots" id="pin-dots" aria-hidden="true"></div>
       <div class="keypad" role="group" aria-label="Teclado numérico">
-        <button type="button" class="key" data-key="1">1</button>
-        <button type="button" class="key" data-key="2">2</button>
-        <button type="button" class="key" data-key="3">3</button>
-        <button type="button" class="key" data-key="4">4</button>
-        <button type="button" class="key" data-key="5">5</button>
-        <button type="button" class="key" data-key="6">6</button>
-        <button type="button" class="key" data-key="7">7</button>
-        <button type="button" class="key" data-key="8">8</button>
-        <button type="button" class="key" data-key="9">9</button>
-        <button type="button" class="key key--fn" data-key="del" aria-label="Borrar un dígito">Borrar</button>
-        <button type="button" class="key" data-key="0">0</button>
-        <button type="submit" class="key key--go" id="pin-go">Entrar</button>
+        <button type="button" class="btn key" data-key="1">1</button>
+        <button type="button" class="btn key" data-key="2">2</button>
+        <button type="button" class="btn key" data-key="3">3</button>
+        <button type="button" class="btn key" data-key="4">4</button>
+        <button type="button" class="btn key" data-key="5">5</button>
+        <button type="button" class="btn key" data-key="6">6</button>
+        <button type="button" class="btn key" data-key="7">7</button>
+        <button type="button" class="btn key" data-key="8">8</button>
+        <button type="button" class="btn key" data-key="9">9</button>
+        <button type="button" class="btn key key--fn" data-key="del" aria-label="Borrar un dígito">Borrar</button>
+        <button type="button" class="btn key" data-key="0">0</button>
+        <button type="submit" class="btn btn--primary key key--go" id="pin-go">Entrar</button>
       </div>
 {/* El error va debajo del teclado para que las teclas nunca cambien de lugar. */}
       <p class="form-error pin__error" id="login-error" role="alert" hidden></p>
@@ -119,30 +115,29 @@ const dominio = new URL(negocio.url).host;
   <header class="sbar">
     <div class="sbar__inner">
       <a class="sbar__brand" href="#/jugadores">
-        <img src="/img/logo-96.webp" alt="" width="32" height="32">
-        <span>Pase VOID <em>Equipo</em></span>
+        <span class="wordmark">Pase VOID</span> <span class="sbar__equipo">Equipo</span>
       </a>
       <span class="badge" id="season-pill"></span>
       <span class="sbar__who" id="who"></span>
-      <button class="btn btn--ghost btn--sm" type="button" id="btn-logout">Salir</button>
+      <button class="btn btn--oscuro btn--sm" type="button" id="btn-logout">Salir</button>
     </div>
   </header>
 
   <nav class="tabs" aria-label="Secciones del panel">
     <a class="tabs__link" href="#/jugadores" data-tab="jugadores">
-      <svg width="22" height="22" fill="currentColor" aria-hidden="true"><use href="#i-ctrl"/></svg>
+      <Icono nombre="ctrl" tam={24} />
       <span>Jugadores</span></a>
     <a class="tabs__link" href="#/historias" data-tab="historias">
-      <svg width="22" height="22" fill="currentColor" aria-hidden="true"><use href="#i-ig"/></svg>
+      <Icono nombre="ig" tam={24} />
       <span>Historias</span></a>
     <a class="tabs__link" href="#/metricas" data-tab="metricas">
-      <svg width="22" height="22" fill="currentColor" aria-hidden="true"><use href="#i-chart"/></svg>
+      <Icono nombre="chart" tam={24} />
       <span>Métricas</span></a>
     <a class="tabs__link" href="#/ranking" data-tab="ranking">
-      <svg width="22" height="22" fill="currentColor" aria-hidden="true"><use href="#i-star"/></svg>
+      <Icono nombre="star" tam={24} />
       <span>Ranking</span></a>
     <a class="tabs__link" href="#/equipo" data-tab="equipo" id="tab-equipo" hidden>
-      <svg width="22" height="22" fill="currentColor" aria-hidden="true"><use href="#i-team"/></svg>
+      <Icono nombre="team" tam={24} />
       <span>Equipo</span></a>
   </nav>
 
@@ -196,11 +191,11 @@ const dominio = new URL(negocio.url).host;
         <p class="created__kicker" id="t-creado">Jugador creado</p>
         <p class="created__name" id="c-name"></p>
         <p class="note">Díctale su código. Con él consulta su tarjeta en {dominio}/pase.</p>
-        <p class="created__code" id="c-code"></p>
+        <p class="created__code muesca" id="c-code"></p>
         <p class="note" id="c-extra"></p>
         <div class="actions">
           <a class="btn btn--primary btn--lg" id="c-open" href="#/jugadores">Abrir su ficha</a>
-          <a class="btn btn--ghost btn--lg" href="#/jugadores/nuevo">Registrar otro</a>
+          <a class="btn btn--oscuro btn--lg" href="#/jugadores/nuevo">Registrar otro</a>
         </div>
       </div>
     </section>
@@ -241,7 +236,7 @@ const dominio = new URL(negocio.url).host;
       <div class="card card--accent story-result" id="h-result" hidden>
         <p class="story-result__title">Historia registrada</p>
         <p id="h-result-text"></p>
-        <button class="btn btn--ghost" type="button" id="h-again">Registrar otra</button>
+        <button class="btn btn--oscuro" type="button" id="h-again">Registrar otra</button>
       </div>
 
       <form class="form card" id="f-historia" novalidate>
@@ -303,13 +298,13 @@ const dominio = new URL(negocio.url).host;
       <div class="block">
         <div class="block__head">
           <h2 class="block__title">Horas gratis pendientes</h2>
-          <button class="btn btn--ghost btn--sm" type="button" id="h-refresh">Actualizar</button>
+          <button class="btn btn--oscuro btn--sm" type="button" id="h-refresh">Actualizar</button>
         </div>
         <p class="note">Se usan el mismo día o en la próxima visita dentro de 7 días, según la ocupación de la sala. Tú decides cuándo hay estación libre.</p>
         <ul class="rows" id="h-pending"></ul>
       </div>
 
-      <details class="block block--fold">
+      <details class="block block--fold marco">
         <summary class="block__title">Registro de los últimos 7 días</summary>
         <ul class="rows" id="h-log"></ul>
       </details>
@@ -320,9 +315,9 @@ const dominio = new URL(negocio.url).host;
         <h1 class="page__title" id="t-metricas">Métricas de la semana</h1>
       </div>
       <div class="weeknav">
-        <button class="btn btn--ghost" type="button" id="m-prev" aria-label="Semana anterior">Anterior</button>
+        <button class="btn btn--oscuro" type="button" id="m-prev" aria-label="Semana anterior">Anterior</button>
         <p class="weeknav__label" id="m-label" aria-live="polite"></p>
-        <button class="btn btn--ghost" type="button" id="m-next" aria-label="Semana siguiente">Siguiente</button>
+        <button class="btn btn--oscuro" type="button" id="m-next" aria-label="Semana siguiente">Siguiente</button>
       </div>
       <div class="field weeknav__pick">
         <label class="field__label" for="m-date">Ir a la semana de</label>
@@ -335,7 +330,7 @@ const dominio = new URL(negocio.url).host;
     <section class="page" id="p-ranking" data-tab="ranking" hidden aria-labelledby="t-ranking">
       <div class="page__head">
         <h1 class="page__title" id="t-ranking">Ranking de la temporada</h1>
-        <button class="btn btn--ghost btn--sm" type="button" id="r-refresh">Actualizar</button>
+        <button class="btn btn--oscuro btn--sm" type="button" id="r-refresh">Actualizar</button>
       </div>
       <p class="note" id="r-updated"></p>
       <ol class="rank" id="r-list"></ol>
@@ -391,7 +386,7 @@ const dominio = new URL(negocio.url).host;
     </div>
     <p class="form-error" id="dlg-error" role="alert" hidden></p>
     <div class="dlg__actions">
-      <button class="btn btn--ghost btn--lg" type="button" id="dlg-cancel">Cancelar</button>
+      <button class="btn btn--oscuro btn--lg" type="button" id="dlg-cancel">Cancelar</button>
       <button class="btn btn--primary btn--lg" type="submit" id="dlg-ok">Confirmar</button>
     </div>
   </form>

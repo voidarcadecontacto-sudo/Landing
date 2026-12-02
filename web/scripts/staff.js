@@ -572,8 +572,8 @@
   }
   function playerRow(p) {
     const meta = [p.phone && fPhone(p.phone), p.ig && `@${p.ig}`, p.isMinor && 'Menor de edad'].filter(Boolean).join(' · ');
-    return `<li><a class="prow" href="#/jugador/${p.id}">
-      <span class="prow__code">${esc(p.code)}</span>
+    return `<li><a class="prow marco" href="#/jugador/${p.id}">
+      <span class="prow__code muesca">${esc(p.code)}</span>
       <span class="prow__main"><span class="prow__name">${esc(p.name)}</span><span class="prow__meta">${esc(meta)}</span></span>
     </a></li>`;
   }
@@ -633,7 +633,7 @@
       } catch (err) {
         showError(err, box);
         if (err.status === 409 && err.data.id) {
-          box.insertAdjacentHTML('beforeend', `<br><a class="btn btn--ghost btn--sm" href="#/jugador/${Number(err.data.id)}">Abrir la ficha de ese jugador</a>`);
+          box.insertAdjacentHTML('beforeend', `<br><a class="btn btn--oscuro btn--sm" href="#/jugador/${Number(err.data.id)}">Abrir la ficha de ese jugador</a>`);
         }
       }
     });
@@ -680,7 +680,7 @@
     }
   }
 
-  const ICON = (id) => `<svg aria-hidden="true" fill="currentColor"><use href="#${id}"/></svg>`;
+  const ICON = (id) => `<svg aria-hidden="true" width="32" height="32" shape-rendering="crispEdges" fill="currentColor"><use href="#${id}"/></svg>`;
   const STATUS = {
     activa: ['badge--ok', 'Activa'],
     vencida: ['badge--danger', 'Vencida'],
@@ -793,7 +793,7 @@
       else if (st === 'bloqueado') reason = tier === 3 ? `Necesita 3 sellos (tiene ${c.total}).` : `Necesita 5 sellos y mínimo 2 de comida (tiene ${c.total} y ${c.comida}).`;
       else if (t.storyToday) reason = 'Hoy recibió premio de historia: canjea en su próxima visita.';
       const ready = st === 'disponible' && !t.storyToday;
-      return `<button type="button" class="prizebtn${ready ? ' is-ready' : ''}" data-tier="${tier}"${ready ? '' : ' disabled'}>
+      return `<button type="button" class="btn prizebtn${ready ? ' btn--primary' : ''}" data-tier="${tier}"${ready ? '' : ' disabled'}>
         <span class="prizebtn__n">${tier}</span>
         <span class="prizebtn__txt"><b>Canjear premio de ${tier}</b><span>${ready ? PRIZE_TXT[tier] : esc(reason)}</span></span>
       </button>`;
@@ -803,19 +803,19 @@
     const stamps = [...d.stamps].reverse();
     const stampRows = stamps.length
       ? stamps.map((s) => `
-        <li class="row${s.voidedAt ? ' is-void' : ''}">
-          <span class="tag tag--${s.kind}">${s.kind === 'horas' ? 'Horas' : 'Comida'}</span>
+        <li class="row marco${s.voidedAt ? ' is-void' : ''}">
+          <span class="tag muesca tag--${s.kind}">${s.kind === 'horas' ? 'Horas' : 'Comida'}</span>
           <div class="row__main">
             <span class="row__title">${esc(fDate(s.visitDate))} · ${esc(fTime(s.createdAt))}</span>
             <span class="row__meta">Tarjeta n.º ${s.cardSeq} · puso ${esc(s.staff || '?')}${s.voidedAt ? ` · anulado por ${esc(s.voidedBy || '?')}: ${esc(s.voidReason)}` : ''}</span>
           </div>
-          ${canVoid(s) ? `<div class="row__side"><button type="button" class="btn btn--ghost btn--sm" data-void="${s.id}">Anular</button></div>` : ''}
+          ${canVoid(s) ? `<div class="row__side"><button type="button" class="btn btn--oscuro btn--sm" data-void="${s.id}">Anular</button></div>` : ''}
         </li>`).join('')
       : '<li class="rows__empty">Aún no tiene sellos.</li>';
 
     const cardRows = [...d.cards].reverse().map((k) => {
       const [cls, label] = STATUS[k.status] || ['', k.status];
-      return `<li class="row">
+      return `<li class="row marco">
         <div class="row__main">
           <span class="row__title">Tarjeta n.º ${k.seq} · ${k.total}/5 sellos</span>
           <span class="row__meta">${k.horas} de horas, ${k.comida} de comida · entregada ${esc(fDate(isoToYmd(k.issuedAt)))} · vence ${esc(fDate(k.expiresAt))}${k.completedAt ? ` · completada ${esc(fDateTime(k.completedAt))}` : ''}</span>
@@ -826,7 +826,7 @@
     }).join('');
 
     const redRows = d.redemptions.length
-      ? [...d.redemptions].reverse().map((r) => `<li class="row"><div class="row__main">
+      ? [...d.redemptions].reverse().map((r) => `<li class="row marco"><div class="row__main">
           <span class="row__title">Premio de ${r.tier} · ${esc(PRIZE_TXT[r.tier])}</span>
           <span class="row__meta">${esc(fDate(r.visitDate))} · ${esc(fTime(r.createdAt))} · tarjeta n.º ${r.cardSeq} · entregó ${esc(r.staff || '?')}</span>
         </div></li>`).join('')
@@ -840,18 +840,18 @@
         <header class="phead">
           <div class="phead__top">
             <h1 class="phead__name">${esc(p.name)}</h1>
-            <span class="phead__code" aria-label="Código ${esc(p.code)}">${esc(p.code)}</span>
+            <span class="phead__code muesca" aria-label="Código ${esc(p.code)}">${esc(p.code)}</span>
           </div>
           <p class="phead__meta">${meta.join('')}<span>${seasonTxt}</span></p>
           <div class="actions">
-            <a class="btn btn--ghost btn--sm" href="#/jugador/${p.id}/editar">Editar datos</a>
-            <button class="btn btn--ghost btn--sm" type="button" id="f-story">Historia de Instagram</button>
+            <a class="btn btn--oscuro btn--sm" href="#/jugador/${p.id}/editar">Editar datos</a>
+            <button class="btn btn--oscuro btn--sm" type="button" id="f-story">Historia de Instagram</button>
           </div>
         </header>
 
         ${warn ? `<p class="banner banner--warn">${esc(warn)}</p>` : ''}
 
-        <div class="today" aria-label="Sellos de hoy">
+        <div class="today marco" aria-label="Sellos de hoy">
           <span class="today__dots" aria-hidden="true">${dots}</span>
           <p class="today__text">Hoy: ${plural(t.stampsToday, 'sello', 'sellos')} · ${remaining > 0 ? `le ${remaining === 1 ? 'queda' : 'quedan'} ${plural(remaining, 'sello', 'sellos')}` : 'ya no le quedan sellos'}<span>Máximo 2 sellos por visita (${esc(fDate(t.date))}).</span></p>
           ${todayFlags}
@@ -860,18 +860,18 @@
         <div class="fgrid">
           ${cardHtml}
           <div class="block">
-            <section class="panel" aria-labelledby="t-sellar">
+            <section class="panel marco" aria-labelledby="t-sellar">
               <h2 class="panel__title" id="t-sellar">Poner sello</h2>
               ${qtyHtml}
               <div class="bigbtns">
-                <button type="button" class="bigbtn bigbtn--horas" data-kind="horas"${stampBlocked || horasFull || cardFull ? ' disabled' : ''}>${ICON('i-clock')}2 horas pagadas<small>${horasFull ? 'Ya tiene 3 de horas (máx.)' : 'Las horas gratis no suman'}</small></button>
-                <button type="button" class="bigbtn bigbtn--comida" data-kind="comida"${stampBlocked || cardFull ? ' disabled' : ''}>${ICON('i-food')}Comida ≥ $20.000<small>El valor de un ramen o más</small></button>
+                <button type="button" class="btn btn--primary bigbtn" data-kind="horas"${stampBlocked || horasFull || cardFull ? ' disabled' : ''}>${ICON('i-clock')}2 horas pagadas<small>${horasFull ? 'Ya tiene 3 de horas (máx.)' : 'Las horas gratis no suman'}</small></button>
+                <button type="button" class="btn btn--ghost bigbtn" data-kind="comida"${stampBlocked || cardFull ? ' disabled' : ''}>${ICON('i-food')}Comida ≥ $20.000<small>El valor de un ramen o más</small></button>
               </div>
               ${stampBlocked ? '<p class="banner banner--warn">Ya tiene 2 sellos hoy. El próximo sello va en su siguiente visita.</p>' : ''}
               ${!stampBlocked && cardFull ? '<p class="banner banner--warn">La tarjeta ya tiene 5 sellos. Canjea el premio de 5 para entregarle una tarjeta nueva.</p>' : ''}
               ${!stampBlocked && !cardFull && horasFull ? '<p class="banner">La tarjeta ya tiene 3 sellos de horas (el máximo). Los que faltan son de comida.</p>' : ''}
             </section>
-            <section class="panel" aria-labelledby="t-premios">
+            <section class="panel marco" aria-labelledby="t-premios">
               <h2 class="panel__title" id="t-premios">Premios</h2>
               <div class="prizebtns">${prizeBtn(3)}${prizeBtn(5)}</div>
               <p class="banner banner--pos">Todo premio se registra en caja (POS) como <strong>venta con 100% de descuento</strong>.</p>
@@ -1072,7 +1072,7 @@
       h.withDrink && 'con bebida',
       h.firstVisit && 'primera visita',
     ].filter(Boolean).join(' · ');
-    return `<li class="row">
+    return `<li class="row marco">
       <div class="row__main">
         <span class="row__title">${esc(storyWho(h))}</span>
         <span class="row__meta">${esc(h.station)} · ${esc(fDate(h.visitDate))} ${esc(fTime(h.createdAt))} · registró ${esc(h.staff || '?')}${extra ? ` · ${esc(extra)}` : ''}</span>
@@ -1104,7 +1104,7 @@
     if (p) {
       picked.hidden = false;
       picked.innerHTML = `<div class="picked__main">Jugador: <b>${esc(p.name)} (${esc(p.code)})</b>${p.isMinor ? ' · <span class="badge badge--warn">Menor</span>' : p.ig ? ` · @${esc(p.ig)}` : ' · <span class="note">sin Instagram guardado</span>'}</div>
-        <button type="button" class="btn btn--ghost btn--sm" id="h-unpick">Cambiar</button>`;
+        <button type="button" class="btn btn--oscuro btn--sm" id="h-unpick">Cambiar</button>`;
       $('#h-mode-set').hidden = true;
       $('#h-ig-field').hidden = true;
       $('#h-code-field').hidden = true;
@@ -1303,7 +1303,7 @@
         <section class="mgroup">
           <h2 class="block__title">${esc(group)}</h2>
           <div class="mgrid">${items.map(([k, label, unit]) => `
-            <div class="metric">
+            <div class="metric marco">
               <span class="metric__label">${esc(label)}</span>
               <span class="metric__value">${esc(fNum(r[k], unit))}</span>
               ${delta(r[k], r.anterior?.[k], unit)}
@@ -1332,7 +1332,7 @@
       const list = r.ranking || [];
       $('#r-updated').textContent = `${plural(list.length, 'jugador', 'jugadores')} con sellos en la temporada (actualizado ${fDateTime(r.updatedAt)}). En la página pública solo sale el Top 10 con alias.`;
       $('#r-list').innerHTML = list.length
-        ? list.map((f) => `<li><a class="rank__row" href="#/jugador/${f.playerId}">
+        ? list.map((f) => `<li><a class="rank__row marco" href="#/jugador/${f.playerId}">
             <span class="rank__pos">${f.pos}</span>
             <span class="rank__who"><b>${esc(f.name)}</b><span>${esc(f.code)} · público: ${esc(f.alias)}</span></span>
             <span class="rank__score"><b>${f.stamps}</b>${f.stamps === 1 ? 'sello' : 'sellos'}${f.cardsCompleted ? `<br>${plural(f.cardsCompleted, 'tarjeta llena', 'tarjetas llenas')}` : ''}</span>
@@ -1357,16 +1357,16 @@
       team = r.equipo || [];
       $('#t-list').innerHTML = team.map((s) => {
         const me = s.id === state.me.id;
-        return `<li class="row${s.active ? '' : ' is-void'}">
-          <span class="prow__code">${esc(s.initials)}</span>
+        return `<li class="row marco${s.active ? '' : ' is-void'}">
+          <span class="prow__code muesca">${esc(s.initials)}</span>
           <div class="row__main">
             <span class="row__title">${esc(s.name)}${me ? ' (tú)' : ''}</span>
             <span class="row__meta">${s.role === 'admin' ? 'Admin' : 'Cajero'} · ${s.active ? 'Activo' : 'Desactivado'}</span>
           </div>
           <div class="row__side">
-            ${s.active ? `<button type="button" class="btn btn--ghost btn--sm" data-act="pin" data-id="${s.id}">Resetear PIN</button>` : ''}
-            ${!me && s.active ? `<button type="button" class="btn btn--ghost btn--sm" data-act="role" data-id="${s.id}">${s.role === 'admin' ? 'Pasar a cajero' : 'Hacer admin'}</button>` : ''}
-            ${!me ? `<button type="button" class="btn btn--ghost btn--sm" data-act="active" data-id="${s.id}">${s.active ? 'Desactivar' : 'Reactivar'}</button>` : ''}
+            ${s.active ? `<button type="button" class="btn btn--oscuro btn--sm" data-act="pin" data-id="${s.id}">Resetear PIN</button>` : ''}
+            ${!me && s.active ? `<button type="button" class="btn btn--oscuro btn--sm" data-act="role" data-id="${s.id}">${s.role === 'admin' ? 'Pasar a cajero' : 'Hacer admin'}</button>` : ''}
+            ${!me ? `<button type="button" class="btn btn--oscuro btn--sm" data-act="active" data-id="${s.id}">${s.active ? 'Desactivar' : 'Reactivar'}</button>` : ''}
           </div>
         </li>`;
       }).join('');

@@ -1,0 +1,41 @@
+/* Void Arcade · /enlaces/: los accesos de la bio de Instagram, en una pantalla de celular */
+.enlaces { min-height: 100dvh; display: grid; align-content: center; padding: 16px; }
+.enlaces__caja { width: 100%; max-width: 480px; margin-inline: auto; text-align: center; }
+.enlaces .cielo__nube { zoom: 2; }
+.enlaces .cielo__nube--a { left: -52px; top: 4px; }
+.enlaces .cielo__nube--b { right: -68px; top: 2px; }
+
+.enlaces__marca { display: grid; justify-items: center; gap: 8px; }
+.enlaces__nombre { font-size: clamp(2.5rem, 12vw, 3.75rem); line-height: 1; }
+.enlaces__que { margin-top: 4px; font-family: var(--f-display); font-weight: 600; font-size: clamp(.9375rem, 4.2vw, 1.1875rem); line-height: 1.3; }
+.enlaces__horario { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 2px; font-size: var(--fs-sm); color: var(--c-ink-soft); }
+.enlaces__horario svg { color: var(--c-ok); }
+
+.tree { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.tree__item { grid-column: 1 / -1; justify-content: flex-start; gap: 14px; min-height: 64px; padding: 8px 18px 12px; text-align: left; white-space: normal; font-size: clamp(1.0625rem, 4.8vw, 1.3125rem); }
+.tree__label { flex: 1; text-wrap: balance; }
+/* "Pase VOID · consulta tus sellos": en el celular van en dos líneas, sin el punto */
+@media (max-width: 639px) { .tree__punto { position: absolute; opacity: 0; } .tree__detalle { display: block; } }
+.tree__icon { color: var(--c-accent-hot); }
+.btn--primary .tree__icon, .btn--ghost .tree__icon { color: inherit; }
+.tree__item--dibujo { grid-column: auto; gap: 10px; min-height: 84px; padding-inline: 12px 8px; font-size: clamp(1rem, 4.3vw, 1.1875rem); }
+.tree__redes { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tree__redes .tree__item { grid-column: auto; flex-direction: column; justify-content: center; gap: 4px; min-height: 76px; padding: 8px 4px 12px; font-size: 1.0625rem; }
+.tree__redes .tree__label { flex: none; }
+.enlaces__inicio a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; color: var(--c-ink); }
+
+/* Pantallas altas: logo y botones más grandes */
+@media (min-height: 840px) {
+  .enlaces__logo { zoom: 2; }
+  .enlaces .cielo__nube--a { left: -22px; top: 22px; }
+  .enlaces .cielo__nube--b { right: -46px; top: 8px; }
+  .tree__item { min-height: 68px; }
+  .tree__item--dibujo { min-height: 92px; }
+  .tree__redes .tree__item { min-height: 78px; }
+}
+/* Siempre por fuera de la columna de 480px: el zoom duplica los 125px, no el 50% */
+@media (min-width: 640px) {
+  .enlaces .cielo__nube--a { left: auto; right: calc(50% + 125px); top: 18%; }
+  .enlaces .cielo__nube--b { left: calc(50% + 125px); right: auto; top: 44%; }
+}
+@media (min-width: 1200px) { .enlaces .cielo__nube { zoom: 3; } .enlaces .cielo__nube--a { left: 6%; right: auto; } .enlaces .cielo__nube--b { left: auto; right: 6%; } }

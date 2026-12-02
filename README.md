@@ -1,6 +1,6 @@
 # Void Arcade: página web y Pase VOID
 
-Página de Void Arcade (cyber, sala de juegos y simulador en Facatativá): <https://voidarcadecy.com>.
+Página de Void Arcade (sala de juegos y simuladores en Facatativá): <https://voidarcadecy.com>.
 Incluye el **Pase VOID**: `/pase` para los clientes y `/staff` para el equipo.
 
 > **Ojo: subir a `main` publica.** Cada `git push` o merge a `main` publica la página en la cuenta de
@@ -20,6 +20,7 @@ Incluye el **Pase VOID**: `/pase` para los clientes y `/staff` para el equipo.
 | `web/` | El resto de la página (Astro): `pages`, `components`, `styles`, `scripts` |
 | `api/`, `migrations/` | Reglas y base de datos del Pase VOID ([detalle](docs/pase-void.md)) |
 | `infra/` | Todo lo de AWS ([guía](infra/README.md)) |
+| `herramientas/` | Scripts de Python que generan la galería y los dibujos pixelados |
 | `test/` | Pruebas automáticas |
 
 `dist/` es la página ya construida. Se genera sola: no la edites.
@@ -57,9 +58,19 @@ precios van en pesos, sin puntos ni signo: `12000`.
 | Teléfono de WhatsApp, dirección, mapa, redes | `web/data/negocio.ts` |
 | Paquetes de fiesta | `web/data/fiestas.ts` |
 | Torneos | `web/data/torneos.ts` (el más nuevo de primero) |
-| Colores | `web/styles/styles.css`, bloque `:root` |
+| Botones de `/enlaces/` | `web/data/enlaces.ts` |
+| Colores y botones | `web/styles/styles.css`, bloque `:root` (arriba está la guía del estilo) |
+| Una sección de la portada | `web/components/` (contenido) y `web/styles/secciones/` (su estilo, con el mismo nombre) |
+| Dibujos pixelados | `herramientas/pixel/` ([cómo](#dibujos-pixelados)) |
 
 Después de cualquier cambio: `npm run verificar`, míralo con `npm run preview` y publica.
+
+### Link para la bio de Instagram
+
+`https://voidarcadecy.com/enlaces/` es el menú de accesos para las redes (WhatsApp, Pase, tarifas,
+menú…). También abre con `voidarcadecy.com/links`. No sale en Google: es solo para quien llega desde
+las redes. En Instagram: Editar perfil → Enlaces. Los botones están en `web/data/enlaces.ts`: cada uno
+lleva un `icono` (de `web/components/Iconos.astro`) o un `dibujo` de 48x48 de `public/img/pixel/`.
 
 ### Fechas del Pase VOID
 
@@ -90,9 +101,38 @@ demás reglas: empieza por [`docs/pase-void.md`](docs/pase-void.md).
 - **Recorte:** si queda mal encuadrada, agrega `| 0.3` al final de su línea (`0` = arriba,
   `1` = abajo).
 - **No quites ni renombres `06-publico.webp`:** también se usa en la sección Temporada.
+- En la portada las filas en marcha se completan con otras fotos del sitio: la lista `otras`, en
+  `web/components/Galeria.astro`.
 - No edites `public/img/fotos/` a mano: el comando la regenera. Las fotos de las demás secciones
   están en `public/img/sitio/`.
 - Si el comando pide Pillow: `python3 -m pip install --user Pillow`.
+
+### Dibujos pixelados
+
+Los dibujos de `public/img/pixel/` salen de código. No edites los `.webp` a mano: se pierden la próxima
+vez que corras los scripts.
+
+| Script | Qué dibuja |
+|---|---|
+| `herramientas/pixel/escena.py` | Cielo, nubes, ciudad, piso, jefe, nave, muebles y los 4 jugadores |
+| `herramientas/pixel/objetos.py` | Estaciones, comida, sellos, pergamino, trofeo, avatares y `public/img/og.jpg` (la imagen que sale al compartir un enlace) |
+
+1. La primera vez: `python3 -m pip install --user Pillow numpy`.
+2. Cambia la función del dibujo. Cada una lleva su nombre: `@pieza("com-mani", …)` es `com-mani.webp`.
+3. Genera solo ese y míralo grande: `python3 herramientas/pixel/objetos.py --hoja /tmp/hoja.png com-mani`.
+   Sin nombres regenera todo, también `og.jpg`. `escena.py` siempre regenera todo.
+4. Si cambió el **tamaño**, corrige `width` y `height` donde se usa: `grep -rn com-mani web`.
+
+- **`og.jpg` lleva escritos la dirección y el horario.** Los rótulos están guardados como imagen en `TEXTOS`
+  (`objetos.py`): si cambian en `web/data/negocio.ts`, hay que rehacerlos con las fuentes Pixelify Sans y
+  Jersey 10, o reemplazar `og.jpg` por otra imagen de 1200x630 y menos de 150 KB.
+- **Dibujo nuevo:** agrega una función con `@pieza` y úsalo con
+  `<img class="sprite sprite--x2" width="48" height="48" alt="">`: el tamaño es el original y `x2`, `x3` o
+  `x4` lo agrandan. Nunca uses tamaños intermedios: sale borroso.
+- **Categoría nueva del menú:** su dibujo se pone en `dibujos`, al inicio de `web/components/Menu.astro`.
+  Sin dibujo también funciona.
+- **Los demás estilos** (marcos, botones, placas, cinta) están explicados al inicio de
+  `web/styles/styles.css`.
 
 ### Videos cortos
 
@@ -113,8 +153,10 @@ computador, se pierden.
 ### Página nueva
 
 Crea `web/pages/nombre/index.astro` (copia una que ya exista), agrégala a `web/data/paginas.ts` (de ahí
-sale el mapa del sitio) y agrega `/nombre` a `CARPETAS` en `infra/web.yaml`. `npm run verificar` avisa
-si falta algo.
+sale el mapa del sitio; si no debe salir en Google, usa `indexar={false}` como `/enlaces/`) y agrega
+`/nombre` a `CARPETAS` en `infra/web.yaml`. En "Sigue por aquí" sale con el dibujo de un mando; para
+ponerle otro, agrégalo a `dibujos` en `web/components/Pagina.astro`. `npm run verificar` avisa si falta
+algo.
 
 ## Pruebas
 

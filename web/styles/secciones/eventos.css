@@ -1,0 +1,110 @@
+/* Void Arcade · Torneos */
+.events { display: grid; gap: clamp(40px, 6vw, 72px); margin-top: clamp(152px, 15vw, 184px); }
+.event { display: grid; gap: 4px; padding: 12px; }
+.event__media { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.event__body { display: grid; gap: 14px; align-content: center; justify-items: start; padding: 16px 8px 12px; }
+.event__title { font-size: clamp(1.75rem, 1.4rem + 1.8vw, 2.75rem); line-height: 1.05; }
+.event__text { color: var(--c-ink-soft); max-width: 60ch; }
+
+/* Jefe vencido: trofeo y cartel montados sobre el borde, barra de vida vacía */
+.boss { --marco: var(--c-ink); padding-top: 44px; }
+.boss__cartel { position: absolute; z-index: 1; left: 0; right: 0; top: -92px; display: grid; justify-items: center; pointer-events: none; }
+.boss__cartel .placa { margin: -8px 0 0; font-family: var(--f-display); font-weight: 600; font-size: clamp(1.625rem, 1.2rem + 1.8vw, 2.5rem); line-height: 1.1; }
+.boss__vida { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 340px; }
+.boss__vida img { filter: grayscale(1) brightness(.7); }
+.boss__vida span { flex: 1; height: 18px; border: 3px solid var(--c-ink-mute); background: repeating-linear-gradient(90deg, transparent 0 15px, var(--c-surface-3) 15px 18px) var(--c-bg-deep); }
+.boss__datos { display: flex; flex-wrap: wrap; gap: 10px 28px; }
+.boss__datos dt { font-size: var(--fs-sm); color: var(--c-ink-mute); }
+.boss__datos dd { font-family: var(--f-display); font-weight: 600; font-size: 1.25rem; line-height: 1.2; }
+.hinchada > .reparto { gap: 12px; }
+@media (min-width: 900px) {
+  .boss { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); padding: 56px 20px 20px; }
+  .event__body { padding: 8px 12px 8px 28px; }
+  .hinchada { width: min(100%, 940px); margin-inline: auto; }
+  .hinchada > .reparto { gap: 32px; }
+}
+@media (min-width: 700px) { .event--fila { grid-template-columns: 1fr 1fr; } .event--fila .event__body { padding-left: 24px; } }
+
+/* Fiestas */
+.party { padding-bottom: 0; }
+.party .section__head .title, .lan .title { font-size: clamp(2.75rem, 1.6rem + 5vw, 5.5rem); line-height: 1; }
+.party .section__head { margin-bottom: clamp(48px, 6vw, 72px); }
+
+/* Paquetes: se escogen como una partida */
+.packs { display: grid; gap: 40px; }
+.pack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; grid-template-rows: auto auto auto auto 1fr auto; padding: 12px 12px 18px; text-align: center; }
+.pack > :not(.pack__grupo, .pack__tag) { margin-inline: 8px; }
+.pack__grupo { display: grid; grid-template-columns: repeat(4, 72px); justify-content: center; gap: 4px; padding-block: 16px; background: var(--c-bg-deep); }
+@media (max-width: 359px) { .pack__grupo { grid-template-columns: repeat(3, 72px); } }
+.pack__grupo .apagado { filter: brightness(.3) saturate(.5); }
+.pack .btn { width: auto; }
+.pack__name { font-size: 2.25rem; line-height: 1.05; }
+.pack__size { font-family: var(--f-display); font-weight: 600; font-size: 1.375rem; line-height: 1.2; color: var(--c-accent); }
+.pack__meta { font-size: var(--fs-sm); color: var(--c-ink-mute); }
+.pack__list { display: grid; align-content: start; gap: 8px; margin-block: 14px 20px; padding-top: 16px; border-top: 3px solid var(--c-surface-3); text-align: left; }
+.pack__list li, .quote__list li { position: relative; padding-left: 24px; color: var(--c-ink-soft); }
+.pack__list li::before, .quote__list li::before { content: ""; position: absolute; left: 2px; top: .5em; width: 8px; height: 8px; background: var(--c-accent); }
+.pack--featured { --relleno: var(--c-surface-3); --marco: var(--c-ink); }
+.pack--featured .pack__list { border-color: var(--c-marco); }
+.pack__tag { position: absolute; z-index: 1; top: -16px; left: 50%; transform: translateX(-50%); font-size: 1.125rem; }
+@media (min-width: 640px) and (max-width: 1079px) {
+  .pack { grid-template-columns: auto 1fr; gap: 6px 12px; justify-items: start; text-align: left; }
+  .pack__grupo { grid-template-columns: repeat(2, 72px); grid-row: 1 / span 6; align-content: space-evenly; padding-inline: 16px; }
+  .pack__tag { left: 216px; transform: none; }
+  .pack__list { width: calc(100% - 16px); }
+  .pack__name { margin-top: 12px; }
+}
+@media (min-width: 1080px) {
+  .packs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .pack { transform: translateY(24px); }
+  .pack--featured { transform: none; }
+}
+
+/* Comparación: tabla en pantallas anchas; en el celular, una franja por característica y tres columnas */
+.compare { margin-top: clamp(80px, 11vw, 136px); }
+.compare > :first-child { justify-content: center; margin-bottom: 32px; }
+@media (max-width: 639px) {
+  .compare.pliega { margin-top: 56px; }
+  .compare.pliega > summary { justify-content: start; margin-bottom: 12px; padding: 12px 16px; background: var(--c-surface); border: 3px solid var(--c-marco); }
+  .compare.pliega > summary:focus-visible { outline-offset: -6px; }
+  .compare.pliega .title { font-size: 1.375rem; text-align: left; }
+  .compare.pliega .title__accent { display: inline; }
+}
+.compare .table { min-width: 0; table-layout: fixed; background: var(--c-surface); border: 3px solid var(--c-marco); }
+.compare :is(td, thead th + th) { text-align: center; }
+.compare td:nth-child(3) { background: var(--c-surface-2); color: var(--c-ink); }
+.compare .note { max-width: 46rem; margin: 20px auto 0; text-align: center; }
+@media (max-width: 699px) {
+  .compare :is(.table, thead, tbody) { display: block; }
+  .compare tr { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .compare thead { position: sticky; top: 67px; z-index: 1; }
+  .compare thead th { padding: 12px 6px; text-align: center; }
+  .compare thead th:first-child { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .compare tbody th { grid-column: 1 / -1; width: auto; padding: 8px 12px; text-align: center; color: var(--c-accent-hot); background: var(--c-surface-2); }
+  .compare tbody td { padding: 12px 8px; text-align: center; line-height: 1.35; }
+  .compare tbody tr + tr > * { border-top: 0; }
+  .compare td:nth-child(3) { background: none; }
+}
+
+/* Cotización a la medida: como una misión con su lista */
+.quote { display: grid; gap: 28px; margin-top: clamp(56px, 8vw, 96px); }
+.quote__texto { display: grid; gap: 16px; align-content: center; justify-items: start; }
+.quote__mision { padding: 20px; background: var(--c-bg-deep); }
+.quote .card__title { font-size: clamp(1.625rem, 1.3rem + 1.4vw, 2.25rem); }
+.quote .title__accent { display: block; }
+.lan .body-text { text-wrap: balance; }
+.quote__pide { font-family: var(--f-display); font-weight: 600; font-size: var(--fs-h3); }
+.quote__list { display: grid; gap: 10px; margin-top: 12px; }
+@media (max-width: 639px) { .quote__mision.pliega { padding-block: 4px; } .quote__mision.pliega .quote__list { margin: 4px 0 16px; } }
+.quote__list li { padding-left: 32px; }
+.quote__list li::before { top: .25em; width: 16px; height: 16px; border: 3px solid var(--c-accent); background: none; }
+@media (min-width: 900px) { .quote { grid-template-columns: 1fr 1fr; gap: 40px; } .quote__texto { padding-left: 12px; } }
+
+/* Party LAN nocturna: escena de noche con el piso al final */
+.lan { margin-top: clamp(56px, 8vw, 96px); padding-top: clamp(96px, 12vw, 160px); }
+.lan__texto { display: grid; gap: 16px; justify-items: center; text-align: center; }
+.lan .btn { margin-top: 8px; }
+.lan__equipos { justify-content: center; gap: 8px; margin-top: 56px; overflow: hidden; }
+.lan__equipos img { zoom: 2; }
+@media (max-width: 899px) { .lan__equipos img:nth-child(5), .lan__equipos .npc { display: none; } }
+@media (min-width: 900px) { .lan__equipos { gap: 24px; } .lan__equipos img { zoom: 3; } }

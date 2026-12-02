@@ -1,7 +1,8 @@
 ---
 // Cabecera común de todas las páginas: SEO, redes, iconos, fuentes y datos estructurados.
 import '../styles/styles.css';
-import outfit from '../fonts/Outfit-var.woff2?url';
+import pixel from '../fonts/PixelifySans-var.woff2?url';
+import numeros from '../fonts/Jersey10-numeros.woff2?url';
 import barlow from '../fonts/Barlow-400.woff2?url';
 import { negocio } from '../data/negocio';
 
@@ -46,7 +47,7 @@ const jsonld =
       name="robots"
       content={indexar ? 'index, follow, max-image-preview:large, max-snippet:-1' : 'noindex, nofollow'}
     />
-    <meta name="theme-color" content="#141110" />
+    <meta name="theme-color" content="#0E0C0B" />
     {
       indexar && (
         <Fragment>
@@ -64,7 +65,7 @@ const jsonld =
           <meta property="og:image:height" content="630" />
           <meta
             property="og:image:alt"
-            content="Logo de Void Arcade sobre la sala de juegos iluminada con neón morado"
+            content="Void Arcade en letras pixeladas, con su máscara, un PC gamer y un plato de ramen sobre la ciudad de noche"
           />
           <meta name="twitter:card" content="summary_large_image" />
         </Fragment>
@@ -73,7 +74,8 @@ const jsonld =
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
-    <link rel="preload" href={outfit} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={pixel} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={numeros} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={barlow} as="font" type="font/woff2" crossorigin />
     <slot name="head" />
     {jsonld && <script is:inline type="application/ld+json" set:html={jsonld} />}

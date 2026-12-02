@@ -4,7 +4,8 @@ import temporadaJson from '../../config/temporada.json';
 
 export const negocio = {
   nombre: 'Void Arcade',
-  nombreLargo: 'Void Arcade Cyber y Sala de Juegos',
+  nombreLargo: 'Void Arcade Sala de Juegos y Simuladores',
+  lema: 'Sala de juegos y simuladores en Facatativá',
   url: 'https://voidarcadecy.com',
   telefono: '573103420856',
   direccion: { calle: 'Calle 4 #3-81', ciudad: 'Facatativá', departamento: 'Cundinamarca', pais: 'CO' },

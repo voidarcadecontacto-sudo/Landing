@@ -1,6 +1,7 @@
 ---
-// Pie de página.
+// Pie de página: "¿otra partida?", WhatsApp, contacto y redes sobre el cielo.
 import Icono from './Icono.astro';
+import BotonWhatsApp from './BotonWhatsApp.astro';
 import { ancla, negocio, whatsapp } from '../data/negocio';
 
 interface Props {
@@ -13,12 +14,16 @@ const ruta = Astro.url.pathname;
 const enlaces: { texto: string; href: string }[] = [
   { texto: 'Inicio', href: '/' },
   { texto: 'Pase VOID', href: '/pase/' },
+  { texto: 'Temporada', href: ancla('temporada', ruta) },
   { texto: 'Tarifas', href: ancla('tarifas', ruta) },
   { texto: 'Menú', href: '/menu/' },
   { texto: 'Simulador', href: '/simulador/' },
   { texto: 'Fiestas', href: '/fiestas/' },
   { texto: 'Torneos', href: '/torneos/' },
+  { texto: 'Fotos', href: ancla('galeria', ruta) },
+  { texto: 'Horarios', href: ancla('horarios', ruta) },
   { texto: 'Reservas', href: ancla('reservas', ruta) },
+  { texto: 'Enlaces', href: '/enlaces/' },
 ].filter((e) => e.href !== ruta);
 
 const redes = [
@@ -30,29 +35,37 @@ const redes = [
 ];
 ---
 
-<footer class="footer">
-  <div class="wrap footer__inner">
-    <div class="footer__brand">
-      <img src="/img/logo-96.webp" alt="" width="48" height="48" loading="lazy" />
-      <div>
-        <p class="footer__name">{negocio.nombre}</p>
-        <address class="footer__meta">
-          {negocio.direccion.calle}, {negocio.direccion.ciudad}<br />{negocio.horario.texto}
-        </address>
+<footer>
+  <div class="footer cielo cielo--abajo" data-sin-flotante>
+    <img class="sprite sprite--x2 cielo__nube cielo__nube--a" src="/img/pixel/nube-1.webp" alt="" width="96" height="34" loading="lazy" />
+    <img class="sprite sprite--x2 cielo__nube cielo__nube--b" src="/img/pixel/nube-2.webp" alt="" width="72" height="44" loading="lazy" />
+    <p class="fantasma" aria-hidden="true">Otra<br />partida</p>
+    <div class="wrap footer__inner">
+      <p class="footer__marca"><span class="wordmark">{negocio.nombre}</span></p>
+      <p class="footer__lema">{negocio.lema}</p>
+      <p class="footer__llamado">¿Jugamos otra? Escríbenos.</p>
+      <BotonWhatsApp>Hablar por WhatsApp</BotonWhatsApp>
+      <address class="footer__datos">
+        <a href={negocio.mapa} target="_blank" rel="noopener">{negocio.direccion.calle}, {negocio.direccion.ciudad}</a><br />
+        {negocio.horario.texto}
+      </address>
+      <div class="social">
+        {
+          redes.map((r) => (
+            <a class="social__link" href={r.href} target="_blank" rel="noopener" aria-label={r.nombre}>
+              <Icono nombre={r.icono} tam={24} />
+            </a>
+          ))
+        }
       </div>
     </div>
-    <ul class="footer__links">
-      {enlaces.map((e) => <li><a href={e.href}>{e.texto}</a></li>)}
-    </ul>
-    <div class="social">
-      {
-        redes.map((r) => (
-          <a class="social__link" href={r.href} target="_blank" rel="noopener" aria-label={r.nombre}>
-            <Icono nombre={r.icono} tam={20} />
-          </a>
-        ))
-      }
+  </div>
+  <div class="footer__bar">
+    <div class="wrap">
+      <ul class="footer__links">
+        {enlaces.map((e) => <li><a href={e.href}>{e.texto}</a></li>)}
+      </ul>
+      <p>© {new Date().getFullYear()} {negocio.nombre} · {nota}</p>
     </div>
-    <p class="footer__legal">© {new Date().getFullYear()} {negocio.nombre} · {nota}</p>
   </div>
 </footer>

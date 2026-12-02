@@ -1,6 +1,6 @@
 ---
 // Enlace a WhatsApp con mensaje ya escrito. Dos formas:
-//   <BotonWhatsApp flotante />                         botón redondo fijo, uno por página
+//   <BotonWhatsApp flotante />                         botón fijo en la esquina, uno por página
 //   <BotonWhatsApp mensaje="...">Cotizar</BotonWhatsApp>   botón normal con texto
 import Icono from './Icono.astro';
 import { whatsapp } from '../data/negocio';
@@ -17,7 +17,7 @@ const { mensaje, flotante = false, variante = 'primary', bloque = false } = Astr
 {
   flotante ? (
     <a class="wa-float" href={whatsapp(mensaje)} target="_blank" rel="noopener" aria-label="Escríbenos por WhatsApp">
-      <Icono nombre="wa" tam={28} />
+      <Icono nombre="wa" tam={32} />
     </a>
   ) : (
     <a class:list={['btn', `btn--${variante}`, bloque && 'btn--block']} href={whatsapp(mensaje)} target="_blank" rel="noopener">

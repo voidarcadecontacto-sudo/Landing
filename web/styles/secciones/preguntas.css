@@ -1,0 +1,10 @@
+/* Void Arcade · Preguntas frecuentes (portada y páginas interiores) */
+.faq { display: grid; justify-items: center; gap: 24px; }
+.faq__guia { zoom: 2; }
+.faq__list { display: grid; gap: 12px; width: 100%; max-width: 52rem; margin-top: 16px; }
+.faq__item { padding: 0; }
+.faq__item[open] { --marco: var(--c-ink); --relleno: var(--c-surface-2); }
+.faq__item:not([open]):hover { --marco: var(--c-accent); }
+.faq summary { padding: 14px 20px; }
+.faq__q { font-size: clamp(1.1875rem, 1.1rem + .5vw, 1.5rem); line-height: 1.25; text-wrap: balance; }
+.faq__a { max-width: 65ch; padding: 0 20px 22px; color: var(--c-ink-soft); }

@@ -20,31 +20,39 @@ const aviso = '¡Hola Void Arcade! Quiero que me avisen del próximo torneo.';
 <Pagina pagina={paginas.torneos} preguntas={preguntas.torneos}>
   <Cabecera
     nombre={paginas.torneos.nombre}
-    texto={`Hacemos torneos en nuestra sala. El más reciente fue el ${ultimo.nombre} (${ultimo.fechas}), con inscripción de ${pesos(ultimo.inscripcion)}. Escríbenos y te avisamos del próximo.`}
+    texto={`Hacemos torneos en nuestra sala. El más reciente fue el ${ultimo.nombre}, el ${ultimo.fechas}, con inscripción de ${pesos(ultimo.inscripcion)}. Escríbenos y te avisamos del próximo.`}
   >
-    <Fragment slot="titulo">Torneos de videojuegos en <span class="title__accent">{negocio.direccion.ciudad}</span></Fragment>
+    <Fragment slot="titulo"><span class="placa">Torneos</span> de videojuegos en <span class="title__accent">{negocio.direccion.ciudad}</span></Fragment>
     <BotonWhatsApp mensaje={aviso}>Avísenme del próximo</BotonWhatsApp>
     <a class="btn btn--ghost" href={negocio.redes.instagram} target="_blank" rel="noopener"><Icono nombre="ig" />Ver Instagram</a>
     <Clips slot="media" solo="torneo-consolas" prioridad />
+    <Fragment slot="escena">
+      <span class="sprite cuadros npc npc--1"></span>
+      <img class="sprite" src="/img/pixel/jefe.webp" width="232" height="210" alt="" />
+      <img class="sprite" src="/img/pixel/trofeo.webp" width="40" height="40" alt="" />
+      <span class="sprite cuadros npc npc--4"></span>
+    </Fragment>
   </Cabecera>
 
   <section class="section section--deep" aria-labelledby="t-torneos">
     <div class="wrap">
-      <h2 class="title" id="t-torneos">Los que ya se jugaron</h2>
+      <h2 class="title titulo" id="t-torneos">Los que <span class="title__accent">ya se jugaron.</span></h2>
       <Torneos />
     </div>
   </section>
 
   <section class="section" aria-labelledby="t-privado">
     <div class="wrap">
-      <div class="section__head">
-        <h2 class="title" id="t-privado">Arma uno con tu grupo</h2>
+      <div class="section__head section__head--centro">
+        <h2 class="title titulo" id="t-privado">Arma uno <span class="title__accent">con tu grupo.</span></h2>
         <p class="lead">Los paquetes de fiesta traen torneo, premios y el local solo para ustedes.</p>
       </div>
       <ul class="times">
         {
-          paquetes.map((p) => (
-            <li class="card">
+          paquetes.map((p, i) => (
+            <li class="marco times__grupo">
+              {/* Más jugadores en el paquete más grande */}
+              <div class="reparto" aria-hidden="true">{[1, 4, 3, 2].slice(0, i + 2).map((n) => <span class={`sprite cuadros npc npc--${n}`} />)}</div>
               <h3 class="times__name">Paquete {p.nombre}</h3>
               <p class="times__big">{p.torneo}</p>
               <p class="note">Hasta {p.personas} personas · {p.horas} horas · premio: {p.premios.toLowerCase()}</p>
@@ -52,7 +60,7 @@ const aviso = '¡Hola Void Arcade! Quiero que me avisen del próximo torneo.';
           ))
         }
       </ul>
-      <p class="section__foot"><a href={paginas.fiestas.ruta}>Comparar los paquetes y cotizar</a></p>
+      <p class="section__foot nota-centro"><a class="btn btn--primary" href={paginas.fiestas.ruta}>Comparar los paquetes</a></p>
     </div>
   </section>
 </Pagina>

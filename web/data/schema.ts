@@ -46,7 +46,7 @@ export const nodoNegocio = (catalogos: Nodo[] = [catalogoEstaciones(), catalogoF
   name: negocio.nombre,
   alternateName: negocio.nombreLargo,
   description:
-    'Sala de juegos, cyber y simulador de carreras en Facatativá. Consolas Xbox, Nintendo Switch 2, PC gamer, snacks y bebidas.',
+    `${negocio.lema}. Consolas Xbox, Nintendo Switch 2, PC gamer, simulador de carreras, snacks y bebidas.`,
   url,
   logo: `${url}img/icon-512.png`,
   image: `${url}img/og.jpg`,

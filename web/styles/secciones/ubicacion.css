@@ -1,0 +1,18 @@
+/* Void Arcade · Ubicación: tarjetas con icono y Facatativá de noche en el piso de la sección */
+.place {
+  --e: 2; padding-block: var(--sp-section) calc(110px * var(--e) + 40px); image-rendering: pixelated;
+  background: url('/img/pixel/ciudad.webp') 60% 100% / calc(480px * var(--e)) auto repeat-x, url('/img/pixel/estrellas.webp') 50% 0 / 480px, var(--c-bg-deep);
+}
+.place .section__head { background: var(--c-bg-deep); }
+.place__cards { display: grid; gap: 16px; }
+.place__card { --relleno: var(--c-bg-deep); display: flex; gap: 16px; padding: 14px; }
+.place__card--viva { --marco: var(--c-ink); --relleno: var(--c-surface-3); }
+.place__card > div { display: grid; gap: 4px; grid-template-rows: auto 1fr auto; justify-items: start; flex: 1; min-width: 0; padding-right: 6px; }
+.place__icon { flex: none; display: grid; place-items: center; align-self: stretch; width: 88px; color: var(--c-accent); background: var(--c-surface-2); }
+.place__label { font-size: var(--fs-sm); color: var(--c-ink-mute); }
+.place__card--viva .place__label { color: var(--c-ink-soft); }
+.place__dato { display: flex; gap: 4px; padding-bottom: 10px; font-family: var(--f-display); font-weight: 600; font-size: 1.25rem; line-height: 1.25; text-wrap: balance; }
+.place__card--viva .place__dato { color: var(--c-accent); }
+.place .btn { --p: 3px; min-height: 44px; padding: 6px 18px 8px; font-size: 1.0625rem; }
+@media (min-width: 900px) { .place { --e: 3; } .place__cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1441px) { .place { --e: 4; } }

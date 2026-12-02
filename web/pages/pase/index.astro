@@ -2,9 +2,11 @@
 // Pase VOID: consulta pública de sellos y ranking. La parte viva la pinta web/scripts/pase.js.
 import Base from '../../layouts/Base.astro';
 import BotonWhatsApp from '../../components/BotonWhatsApp.astro';
+import Icono from '../../components/Icono.astro';
 import Iconos from '../../components/Iconos.astro';
 import Nav from '../../components/Nav.astro';
 import Pie from '../../components/Pie.astro';
+import Ticker from '../../components/Ticker.astro';
 import '../../styles/pase.css';
 import { apiPase, fechaLarga, negocio, pesos, rangoHorario, temporada, whatsapp } from '../../data/negocio';
 import { paginas } from '../../data/paginas';
@@ -16,6 +18,10 @@ const { direccion } = negocio;
 const rango = `del ${fechaLarga(temporada.inicio)} al ${fechaLarga(temporada.fin)}`;
 /** "2026-12-03" -> "3 dic" */
 const corta = (iso: string) => fechaLarga(iso, false).replace(/ de (...).*/, ' $1');
+/** Tarjeta de ejemplo: sellos de las casillas 1 a 5. */
+const ejemplo = ['horas', 'comida', 'horas', 'vacio', 'vacio'];
+/** Fila decorativa de retratos: se sale por los dos lados en cualquier pantalla. */
+const retratos = [6, 5, 2, 7, 4, 1, 8, 3, 6, 5, 2, 7, 4, 1, 8, 3];
 ---
 
 <Base
@@ -25,16 +31,14 @@ const corta = (iso: string) => fechaLarga(iso, false).replace(/ de (...).*/, ' $
   ogDescripcion="Tu tarjeta de sellos virtual: 3 sellos, bebida y 1 hora; 5 sellos, ramen y 2 horas. Consulta cómo vas y mira el ranking de la temporada."
   ruta={paginas.pase.ruta}
   schema={[nodoPagina(paginas.pase), nodoNegocio([]), nodoSitio()]}
-  bodyClass="pase-page"
 >
 <Iconos />
-{/* Iconos que solo usa el Pase: trazos propios. */}
-<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
-  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M7 10V7.5a5 5 0 0 1 10 0V10h.5A2.5 2.5 0 0 1 20 12.5v7a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 19.5v-7A2.5 2.5 0 0 1 6.5 10H7Zm2.5 0h5V7.5a2.5 2.5 0 0 0-5 0V10Z"/></symbol>
-  <symbol id="i-gift" viewBox="0 0 24 24"><path d="M3 8h18v4.5H3V8Zm2 6h5.8v8H6a1 1 0 0 1-1-1v-7Zm8.2 0H19v7a1 1 0 0 1-1 1h-4.8v-8ZM10.8 8h2.4v14h-2.4V8Zm1.2-.6C10.5 4 8.4 3.2 7.4 3.9c-1.1.8-.4 3.1 4.6 3.5Zm0 0c1.5-3.4 3.6-4.2 4.6-3.5 1.1.8.4 3.1-4.6 3.5Z"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="M9.4 15.6 5.2 11.4 3.4 13.2l6 6L20.8 7.8 19 6 9.4 15.6Z"/></symbol>
-  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 2.6 16.9 7.5l-1.6 1.6-2.2-2.2V15h-2.2V6.9L8.7 9.1 7.1 7.5 12 2.6ZM4 13h2.2v6.3h11.6V13H20v8.5H4V13Z"/></symbol>
-  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 1.5c.6 5.4 3.6 9.6 10.5 10.5-6.9.9-9.9 5.1-10.5 10.5-.6-5.4-3.6-9.6-10.5-10.5C8.4 11.1 11.4 6.9 12 1.5Z"/></symbol>
+{/* Iconos que solo usa el Pase, en la misma cuadrícula de 16 x 16. */}
+<svg class="iconos" width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="i-lock" viewBox="0 0 16 16"><path d="M5 0h6v2H5zM4 1h1v14H4zM11 1h1v14H11zM3 2h1v13H3zM5 2h1v1H5zM10 2h1v1H10zM12 2h1v13H12zM1 6h2v9H1zM5 6h6v2H5zM13 6h2v9H13zM5 8h2v1H5zM9 8h2v1H9zM5 9h1v6H5zM10 9h1v6H10zM6 10h1v5H6zM9 10h1v5H9zM7 13h2v2H7z"/></symbol>
+  <symbol id="i-gift" viewBox="0 0 16 16"><path d="M2 0h3v1H2zM11 0h3v1H11zM1 1h2v2H1zM4 1h2v1H4zM10 1h2v1H10zM13 1h2v2H13zM5 2h2v4H5zM9 2h2v4H9zM2 3h3v4H2zM7 3h2v3H7zM11 3h3v4H11zM0 4h2v3H0zM14 4h2v3H14zM5 6h1v1H5zM10 6h1v1H10zM1 8h5v7H1zM10 8h5v7H10z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M13 1h2v3H13zM12 2h1v4H12zM15 2h1v1H15zM11 3h1v4H11zM10 4h1v4H10zM13 4h1v1H13zM9 5h1v4H9zM0 6h2v2H0zM8 6h1v4H8zM2 7h2v3H2zM7 7h1v4H7zM1 8h1v1H1zM4 8h1v4H4zM6 8h1v4H6zM5 9h1v4H5zM3 10h1v1H3z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 16 16"><path d="M7 0h2v4H7zM6 1h1v4H6zM9 1h1v4H9zM5 2h1v3H5zM10 2h1v3H10zM4 3h1v2H4zM11 3h1v2H11zM3 4h1v1H3zM12 4h1v1H12zM7 5h2v6H7zM0 9h2v6H0zM14 9h2v6H14zM2 13h12v2H2z"/></symbol>
 </svg>
 
 <Nav
@@ -51,213 +55,260 @@ const corta = (iso: string) => fechaLarga(iso, false).replace(/ de (...).*/, ' $
 />
 {/* INICIO + CONSULTA */}
 <header
-  class="phero"
+  class="phero cielo"
   id="consulta"
   data-api={apiPase}
   data-inicio={temporada.inicio}
   data-fin={temporada.fin}
 >
-  <div class="wrap phero__grid">
-    <div class="phero__text">
-      <p class="phero__season" id="estado-temporada">
-        <span class="phero__dot" aria-hidden="true"></span>
-        <span data-texto>Temporada {rango}</span>
-      </p>
-      <h1 class="phero__title">Pase <span>VOID</span></h1>
-      <p class="lead">Tu tarjeta de sellos virtual. Juega, come y junta sellos en caja: con 3 ganas bebida y 1 hora, con 5 ganas ramen y 2 horas.</p>
+  <img class="sprite sprite--x2 cielo__nube cielo__nube--a" src="/img/pixel/nube-1.webp" width="96" height="34" alt="">
+  <img class="sprite sprite--x2 cielo__nube cielo__nube--b" src="/img/pixel/nube-3.webp" width="110" height="28" alt="">
+  <div class="wrap phero__inner">
+    <div class="phero__arte" aria-hidden="true">
+      <img class="sprite phero__mascara" src="/img/pixel/mascara.webp" width="64" height="64" alt="">
+      <img class="sprite phero__sello phero__sello--a flota" src="/img/pixel/sello-horas.webp" width="32" height="32" alt="">
+      <img class="sprite phero__sello phero__sello--b flota" src="/img/pixel/sello-comida.webp" width="32" height="32" alt="">
+      <span class="sprite cuadros phero__moneda phero__moneda--a"></span>
+      <span class="sprite cuadros phero__moneda phero__moneda--b"></span>
+    </div>
+    <h1 class="title titulo phero__title"><span class="placa">Pase</span> <span class="title__accent">VOID</span></h1>
+    <p class="lead lead--texto">Tu tarjeta de sellos virtual. Juega, come y junta sellos en caja: con 3 ganas bebida y 1 hora, con 5 ganas ramen y 2 horas.</p>
 
-      <form class="lookup" id="form-consulta" action="/pase/" method="get" novalidate>
-        <label class="lookup__label" for="q">Tu teléfono, @instagram o número de tarjeta</label>
-        <div class="lookup__row">
-          <input class="input lookup__input" id="q" name="q" type="text" maxlength="80"
-                 autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
-                 placeholder="310 123 4567" aria-describedby="q-hint q-error" required>
-          <button class="btn btn--primary lookup__btn" type="submit">
-            <span data-label>Ver mi pase</span>
-            <svg width="18" height="18" fill="currentColor" aria-hidden="true"><use href="#i-arrow"/></svg>
-          </button>
-        </div>
-        <p class="field__hint" id="q-hint">Por ejemplo: 310 123 4567 · @tuusuario · V-0012</p>
-        <p class="field__error" id="q-error" role="alert" hidden></p>
-        <noscript><p class="field__hint">Para consultar tu pase necesitas JavaScript activado. También puedes preguntar en caja.</p></noscript>
-      </form>
-    </div>
-{/* Arte de la cabecera: carta de ejemplo y foto (decorativo, solo en pantallas anchas) */}
-    <div class="phero__art" aria-hidden="true">
-      <figure class="pcard phero__photo">
-        <img src="/img/sitio/carta-sala-240.webp" srcset="/img/sitio/carta-sala-240.webp 240w, /img/sitio/carta-sala-480.webp 480w" sizes="200px" width="240" height="320" loading="lazy" decoding="async" alt="">
-        <figcaption><span class="pcard__name">Temporada VOID</span><span class="pcard__meta">{corta(temporada.inicio)} a {corta(temporada.fin)}</span></figcaption>
-      </figure>
-      <div class="pass pass--demo">
-        <div class="pass__inner">
-          <div class="pass__top">
-            <img src="/img/logo-96.webp" alt="" width="36" height="36">
-            <div class="pass__id"><p class="pass__brand">Pase VOID</p><p class="pass__meta">Tarjeta de ejemplo</p></div>
-            <span class="pass__code">#V-0000</span>
-          </div>
-          <p class="pass__alias">Tu nombre</p>
-          <ol class="pass__slots">
-            <li class="slot"><span class="slot__flag"></span><span class="stamp stamp--horas"><svg fill="currentColor"><use href="#i-ctrl"/></svg></span></li>
-            <li class="slot"><span class="slot__flag"></span><span class="stamp stamp--comida"><svg fill="currentColor"><use href="#i-food"/></svg></span></li>
-            <li class="slot slot--prize"><span class="slot__flag slot__flag--disponible"><svg fill="currentColor"><use href="#i-gift"/></svg>3</span><span class="stamp stamp--horas"><svg fill="currentColor"><use href="#i-ctrl"/></svg></span></li>
-            <li class="slot"><span class="slot__flag"></span><span class="stamp">4</span></li>
-            <li class="slot slot--prize"><span class="slot__flag slot__flag--bloqueado"><svg fill="currentColor"><use href="#i-lock"/></svg>5</span><span class="stamp stamp--prize">5</span></li>
-          </ol>
-        </div>
+    <form class="lookup marco" id="form-consulta" action="/pase/" method="get" novalidate>
+      <label class="lookup__label" for="q">Tu teléfono, @instagram o número de tarjeta</label>
+      <div class="lookup__row">
+        <input class="input lookup__input" id="q" name="q" type="text" maxlength="80"
+               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+               placeholder="310 123 4567" aria-describedby="q-hint q-error" required>
+        <button class="btn btn--primary btn--lg lookup__btn" type="submit">
+          <span data-label>Ver mi pase</span>
+          <Icono nombre="arrow" />
+        </button>
       </div>
-      <svg class="phero__spark phero__spark--a" width="22" height="22" fill="currentColor"><use href="#i-spark"/></svg>
-      <svg class="phero__spark phero__spark--b" width="14" height="14" fill="currentColor"><use href="#i-spark"/></svg>
-      <svg class="phero__spark phero__spark--c" width="18" height="18" fill="currentColor"><use href="#i-spark"/></svg>
-    </div>
+      <p class="field__hint" id="q-hint">Por ejemplo: 310 123 4567 · @tuusuario · <span class="junto">V-0012</span></p>
+      <p class="field__error" id="q-error" role="alert" hidden></p>
+      <noscript><p class="field__hint">Para consultar tu pase necesitas JavaScript activado. También puedes preguntar en caja.</p></noscript>
+    </form>
+    <p class="phero__season" id="estado-temporada">
+      <span class="phero__dot" aria-hidden="true"></span>
+      <span data-texto>Temporada {rango}</span>
+    </p>
   </div>
 </header>
+<Ticker />
 
 <main id="contenido">
 {/* RESULTADO DE LA CONSULTA (lo pinta web/scripts/pase.js) */}
 <section class="result" id="mi-pase" aria-labelledby="t-mi-pase" hidden>
   <div class="wrap">
     <div class="result__head">
-      <h2 class="result__title" id="t-mi-pase" tabindex="-1">Tu pase</h2>
-      <p class="note result__remember" id="mi-pase-recordado" hidden>Guardamos tu consulta en este celular para que no tengas que escribirla otra vez.</p>
+      <h2 class="title result__title" id="t-mi-pase" tabindex="-1">Tu pase</h2>
       <div class="result__actions" id="mi-pase-acciones" hidden>
-        <button class="btn btn--ghost btn--sm" type="button" data-accion="actualizar">Actualizar</button>
-        <button class="btn btn--ghost btn--sm" type="button" data-accion="compartir">
-          <svg width="16" height="16" fill="currentColor" aria-hidden="true"><use href="#i-share"/></svg>
+        <button class="btn btn--oscuro btn--sm" type="button" data-accion="actualizar">Actualizar</button>
+        <button class="btn btn--oscuro btn--sm" type="button" data-accion="compartir">
+          <Icono nombre="share" />
           <span data-label>Compartir</span>
         </button>
-        <button class="btn btn--ghost btn--sm" type="button" data-accion="no-soy-yo">No soy yo</button>
+        <button class="btn btn--oscuro btn--sm" type="button" data-accion="no-soy-yo">No soy yo</button>
       </div>
+      <p class="note result__remember" id="mi-pase-recordado" hidden>Guardamos tu consulta en este celular para que no tengas que escribirla otra vez.</p>
     </div>
     <div id="mi-pase-cuerpo"></div>
   </div>
 </section>
 <p class="visually-hidden" id="anuncio" aria-live="polite"></p>
 {/* CÓMO FUNCIONA: LAS DOS DINÁMICAS */}
-<section class="section section--deep" id="como-funciona" aria-labelledby="t-como">
+<section class="section section--deep como" id="como-funciona" aria-labelledby="t-como">
   <div class="wrap">
-    <div class="section__head">
-      <h2 class="title" id="t-como">Dos formas de <span class="title__accent">ganar</span> esta temporada</h2>
-      <p class="lead">D{rango.slice(1)}. Puedes jugar las dos, solo que no se cobran premios de ambas el mismo día.</p>
+    <div class="section__head section__head--centro">
+      <span class="sprite cuadros como__moneda" aria-hidden="true"></span>
+      <h2 class="title titulo" id="t-como">Dos formas de ganar <span class="title__accent">esta temporada.</span></h2>
+      <p class="lead lead--texto">D{rango.slice(1)}. Puedes jugar las dos, solo que no se cobran premios de ambas el mismo día.</p>
     </div>
-
-    <div class="dyn">
-{/* Historia de Instagram */}
-      <article class="dyn__card dyn__card--story" aria-labelledby="t-historia">
-        <div class="story-mock" aria-hidden="true">
-          <img src="/img/sitio/carta-bebidas-320.webp" srcset="/img/sitio/carta-bebidas-320.webp 320w, /img/sitio/carta-bebidas-640.webp 640w" sizes="(min-width: 900px) 200px, 46vw" width="320" height="427" loading="lazy" decoding="async" alt="">
-          <span class="story-mock__bar"></span>
-          <span class="story-mock__tag">@voidarcadecy</span>
-          <span class="story-mock__loc"><svg width="12" height="12" fill="currentColor"><use href="#i-pin"/></svg>Void Arcade</span>
-        </div>
-        <div class="dyn__body">
-          <p class="badge">Una vez por semana</p>
-          <h3 class="dyn__title" id="t-historia">Sube una historia y juega 1 hora gratis</h3>
-          <ol class="steps">
-            <li><strong>Publica una historia</strong> en Instagram etiquetando a <strong>@voidarcadecy</strong> y con la ubicación del local.</li>
-            <li><strong>Muéstrala en caja</strong> el día que juegas, con mínimo 1 hora pagada.</li>
-            <li><strong>Ganas 1 hora gratis.</strong> Si además consumes comida, la bebida va por nuestra cuenta.</li>
-          </ol>
-          <ul class="rules rules--sm">
-            <li>Una historia premiada por cuenta de Instagram cada semana (de lunes a domingo).</li>
-            <li>Un premio de historia por consola o estación en cada visita.</li>
-            <li>La hora gratis se usa ese mismo día o en tu próxima visita dentro de 7 días, según la disponibilidad de consolas.</li>
-            <li>La historia debe estar visible cuando la muestres.</li>
-          </ul>
-        </div>
-      </article>
 {/* Pase VOID */}
-      <article class="dyn__card dyn__card--pase" aria-labelledby="t-pase">
-        <div class="dyn__body">
-          <p class="badge badge--accent">Toda la temporada</p>
-          <h3 class="dyn__title" id="t-pase">Pase VOID: 5 sellos, 2 premios</h3>
-
-          <div class="earn">
-            <div class="earn__item">
-              <span class="stamp stamp--horas earn__stamp"><svg fill="currentColor" aria-hidden="true"><use href="#i-ctrl"/></svg></span>
-              <p><strong>1 sello de horas</strong><span>por cada 2 horas pagadas</span></p>
-            </div>
-            <div class="earn__item">
-              <span class="stamp stamp--comida earn__stamp"><svg fill="currentColor" aria-hidden="true"><use href="#i-food"/></svg></span>
-              <p><strong>1 sello de comida</strong><span>por una compra de comida de {pesos(compraSelloComida)} o más (lo que vale un ramen)</span></p>
-            </div>
+    <article class="dyn" aria-labelledby="t-pase">
+      <div class="dyn__arte" aria-hidden="true">
+        <figure class="pcard dyn__foto">
+          <img src="/img/sitio/carta-sala-240.webp" srcset="/img/sitio/carta-sala-240.webp 240w, /img/sitio/carta-sala-480.webp 480w" sizes="(min-width: 1200px) 240px, 200px" width="240" height="320" loading="lazy" decoding="async" alt="">
+          <figcaption><span class="pcard__name">Temporada VOID</span><span class="pcard__meta">{corta(temporada.inicio)} a {corta(temporada.fin)}</span></figcaption>
+        </figure>
+        <div class="pass pass--demo marco">
+          <div class="pass__top">
+            <img class="sprite pass__logo" src="/img/pixel/logo-pixel.webp" alt="" width="64" height="64" loading="lazy">
+            <div class="pass__id"><p class="pass__brand">Pase VOID</p><p class="pass__alias">Tu nombre</p><p class="pass__meta">Tarjeta de ejemplo</p></div>
+            <span class="pass__code">#V-0000</span>
           </div>
-
-          <dl class="prizes">
-            <div class="prizes__item">
-              <dt><span class="prizes__n">3</span> sellos</dt>
-              <dd><strong>Bebida + 1 hora de juego</strong><span>Se reclama una vez por tarjeta y la tarjeta sigue sumando.</span></dd>
-            </div>
-            <div class="prizes__item prizes__item--top">
-              <dt><span class="prizes__n">5</span> sellos</dt>
-              <dd><strong>Ramen + 2 horas de juego</strong><span>Pide mínimo 2 sellos de comida. Al reclamarlo cierras la tarjeta y te damos una nueva.</span></dd>
-            </div>
-          </dl>
-
-          <ul class="rules rules--sm">
-            <li>Máximo <strong>2 sellos por visita</strong>.</li>
-            <li>Cada tarjeta admite <strong>máximo 3 sellos de horas</strong>: los otros 2 son de comida.</li>
-            <li>Las horas gratis (de premios o historias) no suman sellos.</li>
-            <li>Si te llenas la tarjeta sin reclamar el premio de 3, pídelo antes que el de 5.</li>
-            <li>La tarjeta <strong>vence 30 días</strong> después de entregada. Si vence, tu siguiente sello arranca una tarjeta nueva.</li>
-          </ul>
+          <ol class="pass__slots">
+            {ejemplo.map((tipo, i) => (
+              <li class:list={['slot', (i === 2 || i === 4) && 'slot--prize']}>
+                <span class:list={['slot__flag', i === 2 && 'slot__flag--disponible', i === 4 && 'slot__flag--bloqueado']}>
+                  {(i === 2 || i === 4) && <Fragment><Icono nombre={i === 2 ? 'gift' : 'lock'} />{i + 1}</Fragment>}
+                </span>
+                <img class="sprite sello" src={`/img/pixel/sello-${tipo}.webp`} width="32" height="32" loading="lazy" alt="">
+                <span class="slot__date">{i + 1}</span>
+              </li>
+            ))}
+          </ol>
         </div>
-      </article>
+      </div>
+      <div class="dyn__body">
+        <p class="badge badge--accent">Toda la temporada</p>
+        <h3 class="dyn__title" id="t-pase">Pase VOID: <span class="title__accent">5 sellos, 2 premios</span></h3>
+        <ul class="earn">
+          <li>
+            <img class="sprite sprite--x2" src="/img/pixel/sello-horas.webp" width="32" height="32" loading="lazy" alt="">
+            <p><strong>1 sello de horas</strong><span>por cada 2 horas pagadas</span></p>
+          </li>
+          <li>
+            <img class="sprite sprite--x2" src="/img/pixel/sello-comida.webp" width="32" height="32" loading="lazy" alt="">
+            <p><strong>1 sello de comida</strong><span>por una compra de comida de {pesos(compraSelloComida)} o más (lo que vale un ramen)</span></p>
+          </li>
+        </ul>
+      </div>
+    </article>
+    <dl class="prizes">
+      <div class="prizes__item marco">
+        <dt><span class="prizes__n">3</span> sellos</dt>
+        <dd>
+          <span class="prizes__arte" aria-hidden="true">
+            <img class="sprite" src="/img/pixel/com-gaseosa.webp" width="48" height="48" loading="lazy" alt="">
+            <img class="sprite" src="/img/pixel/est-mando.webp" width="48" height="48" loading="lazy" alt="">
+          </span>
+          <strong>Bebida + 1 hora de juego</strong><span>Se reclama una vez por tarjeta y la tarjeta sigue sumando.</span>
+        </dd>
+      </div>
+      <div class="prizes__item prizes__item--top marco marco--acento">
+        <dt><span class="prizes__n">5</span> sellos</dt>
+        <dd>
+          <span class="prizes__arte" aria-hidden="true">
+            <img class="sprite" src="/img/pixel/com-ramen.webp" width="48" height="48" loading="lazy" alt="">
+            <img class="sprite" src="/img/pixel/est-simulador.webp" width="48" height="48" loading="lazy" alt="">
+          </span>
+          <strong>Ramen + 2 horas de juego</strong><span>Pide mínimo 2 sellos de comida. Al reclamarlo cierras la tarjeta y te damos una nueva.</span>
+        </dd>
+      </div>
+    </dl>
+{/* Historia de Instagram */}
+    <article class="dyn dyn--historia" aria-labelledby="t-historia">
+      <div class="story-mock marco" aria-hidden="true">
+        <img class="foto-pixel" src="/img/sitio/carta-bebidas-320.webp" srcset="/img/sitio/carta-bebidas-320.webp 320w, /img/sitio/carta-bebidas-640.webp 640w" sizes="260px" width="320" height="427" loading="lazy" decoding="async" alt="">
+        <span class="story-mock__bar"></span>
+        <span class="story-mock__tag muesca">@voidarcadecy</span>
+        <span class="story-mock__loc muesca"><Icono nombre="pin" />Void Arcade</span>
+        <img class="sprite sprite--x3 story-mock__vida flota" src="/img/pixel/corazon.webp" width="16" height="14" loading="lazy" alt="">
+      </div>
+      <div class="dyn__body">
+        <p class="badge">Una vez por semana</p>
+        <h3 class="dyn__title" id="t-historia">Sube una historia y <span class="title__accent">juega 1 hora gratis</span></h3>
+        <ol class="steps">
+          <li><strong>Publica una historia</strong> en Instagram etiquetando a <strong>@voidarcadecy</strong> y con la ubicación del local.</li>
+          <li><strong>Muéstrala en caja</strong> el día que juegas, con mínimo 1 hora pagada.</li>
+          <li><strong>Ganas 1 hora gratis.</strong> Si además consumes comida, la bebida va por nuestra cuenta.</li>
+        </ol>
+      </div>
+    </article>
+  </div>
+</section>
+{/* Cómo empiezo: tres pasos sobre la plataforma */}
+<section class="start" aria-labelledby="t-empezar">
+  <div class="wrap"><h2 class="title titulo" id="t-empezar">Cómo <span class="title__accent">empiezo</span></h2></div>
+  <div class="start__escena" aria-hidden="true">
+    <div class="wrap start__actores">
+      <span><span class="sprite cuadros jugador jugador--1"></span></span>
+      <span><span class="sprite cuadros start__cabina"></span><span class="sprite cuadros jugador jugador--4"></span></span>
+      <span><span class="sprite cuadros jugador jugador--2 jugador--feliz"></span><img class="sprite start__trofeo flota" src="/img/pixel/trofeo.webp" width="40" height="40" loading="lazy" alt=""></span>
     </div>
-{/* Cómo empiezo */}
-    <div class="start" aria-labelledby="t-empezar">
-      <h3 class="start__title" id="t-empezar">Cómo empiezo</h3>
-      <ol class="start__list">
-        <li>
-          <span class="start__n" aria-hidden="true">1</span>
-          <p><strong>Pide tu pase en caja.</strong> Solo necesitamos tu nombre y tu teléfono o tu @instagram. Te damos un número de tarjeta como V-0012.</p>
-        </li>
-        <li>
-          <span class="start__n" aria-hidden="true">2</span>
-          <p><strong>Juega y come.</strong> Al pagar, el equipo de Void te pone los sellos. Son virtuales: no hay tarjeta de papel que perder.</p>
-        </li>
-        <li>
-          <span class="start__n" aria-hidden="true">3</span>
-          <p><strong>Consulta y reclama.</strong> Revisa aquí cómo vas y pide tus premios en caja cuando estén listos.</p>
-        </li>
-      </ol>
-      <ul class="rules rules--sm start__fine">
-        <li>Solo el equipo de Void pone sellos y entrega premios, siempre en caja.</li>
-        <li>El mismo día no se cobran el premio de la historia y un premio del Pase. Los sellos sí se suman ese día.</li>
-        <li>Si eres menor de edad no guardamos tu Instagram: te registramos con tu número de tarjeta y con él consultas aquí.</li>
-      </ul>
+  </div>
+  <ol class="wrap start__list">
+    <li>
+      <span class="start__n" aria-hidden="true">1</span>
+      <p><strong>Pide tu pase en caja.</strong> Solo necesitamos tu nombre y tu teléfono o tu @instagram. Te damos un número de tarjeta como <span class="junto">V-0012</span>.</p>
+    </li>
+    <li>
+      <span class="start__n" aria-hidden="true">2</span>
+      <p><strong>Juega y come.</strong> Al pagar, el equipo de Void te pone los sellos. Son virtuales: no hay tarjeta de papel que perder.</p>
+    </li>
+    <li>
+      <span class="start__n" aria-hidden="true">3</span>
+      <p><strong>Consulta y reclama.</strong> Revisa aquí cómo vas y pide tus premios en caja cuando estén listos.</p>
+    </li>
+  </ol>
+</section>
+{/* REGLAS: el pergamino */}
+<section class="section section--deep reglas" aria-labelledby="t-reglas">
+  <div class="wrap reglas__caja">
+    <span class="sprite cuadros reglas__flechas" aria-hidden="true"></span>
+    <div class="pergamino">
+      <span class="pergamino__rollo pergamino__rollo--a" aria-hidden="true"></span>
+      <span class="pergamino__rollo pergamino__rollo--b" aria-hidden="true"></span>
+      <div class="pergamino__hoja">
+        <h2 class="pergamino__titulo" id="t-reglas">Las reglas del juego</h2>
+        <div class="pergamino__cols">
+          <section aria-labelledby="t-reglas-pase">
+            <h3 id="t-reglas-pase">Pase VOID</h3>
+            <ul class="rules">
+              <li>Máximo <strong>2 sellos por visita</strong>.</li>
+              <li>Cada tarjeta admite <strong>máximo 3 sellos de horas</strong>: los otros 2 son de comida.</li>
+              <li>Las horas gratis (de premios o historias) no suman sellos.</li>
+              <li>Si te llenas la tarjeta sin reclamar el premio de 3, pídelo antes que el de 5.</li>
+              <li>La tarjeta <strong>vence 30 días</strong> después de entregada. Si vence, tu siguiente sello arranca una tarjeta nueva.</li>
+            </ul>
+          </section>
+          <section aria-labelledby="t-reglas-historia">
+            <h3 id="t-reglas-historia">Historia de Instagram</h3>
+            <ul class="rules">
+              <li>Una historia premiada por cuenta de Instagram cada semana (de lunes a domingo).</li>
+              <li>Un premio de historia por consola o estación en cada visita.</li>
+              <li>La hora gratis se usa ese mismo día o en tu próxima visita dentro de 7 días, según la disponibilidad de consolas.</li>
+              <li>La historia debe estar visible cuando la muestres.</li>
+            </ul>
+          </section>
+          <section aria-labelledby="t-reglas-todos">
+            <h3 id="t-reglas-todos">Para todos</h3>
+            <ul class="rules">
+              <li>Solo el equipo de Void pone sellos y entrega premios, siempre en caja.</li>
+              <li>El mismo día no se cobran el premio de la historia y un premio del Pase. Los sellos sí se suman ese día.</li>
+              <li>Si eres menor de edad no guardamos tu Instagram: te registramos con tu número de tarjeta y con él consultas aquí.</li>
+            </ul>
+          </section>
+        </div>
+      </div>
     </div>
   </div>
 </section>
 {/* RANKING */}
-<section class="section" id="ranking" aria-labelledby="t-ranking">
-  <div class="wrap rank">
-    <div class="section__head rank__head">
-      <h2 class="title" id="t-ranking">Ranking de la temporada</h2>
-      <p class="lead">Top 10 por sellos sumados en la temporada. Si hay empate, va primero quien llegó antes a ese número.</p>
+<section class="section rank" id="ranking" aria-labelledby="t-ranking">
+  <div class="rank__fila" aria-hidden="true">
+    {retratos.map((n) => <img class="sprite" src={`/img/pixel/avatar-${n}.webp`} width="72" height="72" loading="lazy" alt="">)}
+  </div>
+  <div class="wrap">
+    <div class="section__head section__head--centro rank__head">
+      <img class="sprite sprite--x3 rank__trofeo" src="/img/pixel/trofeo.webp" width="40" height="40" loading="lazy" alt="">
+      <h2 class="title titulo" id="t-ranking"><span class="placa">Ranking</span> <span class="title__accent">de la temporada</span></h2>
+      <p class="lead lead--texto">Top 10 por sellos sumados en la temporada. Si hay empate, va primero quien llegó antes a ese número.</p>
       <p class="note">Mostramos solo una parte de tu usuario o de tu nombre para cuidar tu privacidad.</p>
     </div>
-    <div class="board-wrap">
-      <div id="ranking-cuerpo" aria-live="polite">
-        <p class="board__empty">Cargando el ranking…</p>
-      </div>
-      <p class="note board__updated" id="ranking-actualizado"></p>
+    <div id="ranking-cuerpo" aria-live="polite">
+      <p class="board__empty marco">Cargando el ranking…</p>
     </div>
+    <p class="note board__updated" id="ranking-actualizado"></p>
   </div>
 </section>
 {/* CIERRE */}
 <section class="section section--deep cta" aria-labelledby="t-cta">
-  <div class="wrap cta__inner">
-    <div class="cta__text">
-      <h2 class="title" id="t-cta">¿Aún no tienes tu pase?</h2>
-      <p class="lead">Pídelo en caja en tu próxima visita. Abrimos todos los días de {rangoHorario} en la {direccion.calle}, {direccion.ciudad}.</p>
+  <div class="wrap">
+    <div class="section__head section__head--centro cta__head">
+      <span class="cta__sellos" aria-hidden="true"></span>
+      <h2 class="title titulo" id="t-cta">¿Aún no tienes <span class="title__accent">tu pase?</span></h2>
+      <p class="lead lead--texto">Pídelo en caja en tu próxima visita. Abrimos todos los días de {rangoHorario} en la {direccion.calle}, {direccion.ciudad}.</p>
     </div>
     <div class="cta__actions">
       <a class="btn btn--primary btn--lg" href={whatsapp('¡Hola Void Arcade! Tengo una pregunta sobre el Pase VOID.')} target="_blank" rel="noopener">
-        <svg width="20" height="20" fill="currentColor" aria-hidden="true"><use href="#i-wa"/></svg>
+        <Icono nombre="wa" />
         Pregúntanos por WhatsApp
       </a>
       <a class="btn btn--ghost btn--lg" href={negocio.mapa} target="_blank" rel="noopener">
-        <svg width="20" height="20" fill="currentColor" aria-hidden="true"><use href="#i-pin"/></svg>
+        <Icono nombre="pin" />
         Cómo llegar
       </a>
     </div>

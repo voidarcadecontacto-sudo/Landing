@@ -1,3 +1,7 @@
+# Atajo para la bio de las redes.
+/links /enlaces/ 302
+/links/ /enlaces/ 302
+
 # Ya no hay PDF: los enlaces y QR viejos llevan a la página.
 /docs/menu-completo.pdf /#menu 302
 /docs/menu-comidas.pdf /#menu 302

@@ -1,0 +1,16 @@
+/* Void Arcade · Piso y personajes de las escenas (portada, interiores y 404).
+     <div class="reparto"> sprites </div><div class="tarima"></div>   los sprites quedan parados en el piso
+     <section class="cielo cielo--lados">  estrellas solo a los lados: no se cruzan con el texto
+     <span class="sprite cuadros npc npc--2"></span>                  jugador animado (1 a 4) */
+/* El piso va delante: tapa la fila de contorno oscuro de los pies */
+.tarima { --e: 2; position: relative; height: calc(42px * var(--e)); background: url('/img/pixel/plataforma.webp') 50% 0 / calc(160px * var(--e)) auto repeat-x; image-rendering: pixelated; }
+.reparto { position: relative; display: flex; justify-content: center; align-items: flex-end; margin-bottom: -2px; }
+.npc { --w: 28px; --h: 38px; --n: 4; --dura: 1.6s; zoom: 2; background-image: url('/img/pixel/jugador-1.webp'); }
+.npc--2 { --dura: 1.4s; background-image: url('/img/pixel/jugador-2.webp'); }
+.npc--3 { --dura: 2s; background-image: url('/img/pixel/jugador-3.webp'); }
+.npc--4 { --dura: 1.2s; background-image: url('/img/pixel/jugador-4.webp'); }
+@media (min-width: 900px) { .tarima { --e: 3; } .reparto { margin-bottom: -3px; } .npc { zoom: 3; } }
+.cielo--lados::before { background: url('/img/pixel/cielo.webp') 50% 0 / var(--cielo) auto repeat-x; }
+@media (min-width: 900px) {
+  .cielo--lados::before { background: url('/img/pixel/estrellas.webp') -240px 0 / 480px repeat-y, url('/img/pixel/estrellas.webp') calc(100% + 240px) 0 / 480px repeat-y, url('/img/pixel/cielo.webp') 50% 0 / var(--cielo) auto repeat-x; }
+}

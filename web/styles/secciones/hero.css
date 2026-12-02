@@ -1,0 +1,99 @@
+/* Void Arcade · Inicio: el jefe, el titular y la cinta.
+   --z es cuántas veces se agranda cada pixel del dibujo (siempre entero). */
+.hero { --z: 2; --cielo: calc(480px * var(--z)); --estrellas: repeat-x; margin-top: -67px; padding: 77px 0 188px; text-align: center; }
+/* La barra deja ver el cielo hasta que la página baja (donde el navegador lo
+   soporta). El var() evita que el minificador la meta en `animation`, donde no es válida. */
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .nav:has(~ .hero):not(:has([open])) { animation: barra steps(4) both; animation-timeline: var(--linea, scroll()); animation-range: 0 120px; }
+  }
+}
+@keyframes barra { from { background: transparent; border-color: transparent; } }
+.hero__marca { position: relative; font-size: 2.5rem; line-height: 1; }
+
+.jefe { position: relative; left: 50%; width: 232px; height: 210px; margin-left: -116px; zoom: var(--z); }
+.jefe > * { position: absolute; }
+/* En pantallas bajas el texto sube sobre el pecho: --pecho es dónde se apaga el dibujo */
+.jefe > img:first-child { mask: linear-gradient(#000 calc(var(--pecho, 130%) - 14%), transparent var(--pecho, 130%)); }
+.jefe__ojos { --w: 232px; --h: 210px; --n: 2; --dura: 1.8s; inset: 0; background-image: url('/img/pixel/jefe-ojos.webp'); }
+.jefe__golpe { --w: 48px; --h: 48px; --n: 5; --dura: 1.2s; left: 6px; top: 72px; background-image: url('/img/pixel/explosion.webp'); }
+.jefe__nave { left: 27px; top: 2px; width: 38px; }
+.jefe__tiro { left: 46px; top: 30px; width: 12px; height: 8px; background: url('/img/pixel/disparo.webp'); image-rendering: pixelated; }
+
+.hero__texto { position: relative; display: grid; justify-items: center; margin-top: calc(var(--z) * -76px); }
+.hero__titulo { font-size: clamp(3rem, 14vw, 4.5rem); line-height: 1; }
+.hero__lema { display: block; margin-top: .55em; font-size: clamp(1.25rem, 1.1rem + .8vw, 1.75rem); line-height: 1.2; text-wrap: balance; }
+.hero__horario { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 600; color: var(--c-ink-soft); }
+.hero__horario svg { color: var(--c-ok); }
+.hero__botones { display: flex; justify-content: center; gap: 12px; margin-top: 20px; }
+@media (max-width: 399px) { .hero__botones .btn { padding-inline: 20px; } }
+.hero__enlaces { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; color: var(--c-ink-soft); font-weight: 600; }
+
+/* Parados sobre la cinta, que sube hacia la derecha */
+.hero__lado { position: absolute; display: flex; align-items: flex-end; gap: 4px; zoom: var(--z); }
+.hero__lado--a { left: 6px; bottom: .4vw; }
+.hero__lado--b { right: 4px; bottom: 1.5vw; }
+.hero__lado .npc { zoom: 1; }
+.arcade { --w: 46px; --h: 78px; --n: 2; --dura: 1s; background-image: url('/img/pixel/cabina.webp'); }
+
+.hero .cielo__nube { zoom: 2; }
+.hero .cielo__nube--a { left: -56px; top: 46px; }
+.hero .cielo__nube--b { right: -34px; top: 38px; }
+.hero__nube { display: none; }
+
+@media (min-width: 900px) {
+  .hero { padding-bottom: 130px; }
+  .hero .cielo__nube--a { left: -20px; top: 42%; }
+  .hero .cielo__nube--b { right: 3%; top: 16%; }
+  .hero__nube { display: block; right: -24px; top: 52%; }
+  .hero__marca { font-size: 3rem; }
+  .jefe__nave { left: -84px; top: 14px; width: 76px; }
+  .jefe__tiro { left: -4px; top: 38px; }
+  .hero__titulo { font-size: 5rem; }
+  .hero__botones { gap: 20px; }
+}
+/* Celular con las barras del navegador a la vista: sin el nombre repetido y con el texto más arriba */
+@media (max-width: 899px) and (max-height: 720px) {
+  .hero { --pecho: 72%; padding-top: 60px; }
+  .hero__marca { display: none; }
+  .hero__texto { margin-top: calc(var(--z) * -96px); }
+  .hero__titulo { font-size: clamp(2.75rem, 13vw, 4rem); }
+  .hero__botones { margin-top: 14px; }
+}
+@media (max-width: 899px) and (max-height: 600px) { .hero { --pecho: 62%; } .hero__texto { margin-top: calc(var(--z) * -118px); } }
+@media (min-width: 1240px) and (min-height: 700px) {
+  .hero { --z: 3; }
+  .hero__marca { margin-bottom: -10px; font-size: 2.25rem; }
+  .hero__titulo { font-size: clamp(4.75rem, 9.6vh, 6.75rem); }
+}
+
+@media (min-width: 1240px) and (min-height: 980px) { .hero__marca { margin-bottom: 0; font-size: 4rem; } }
+/* Portátiles bajitos: que los botones se vean sin bajar */
+@media (min-width: 1240px) and (min-height: 700px) and (max-height: 880px) {
+  .hero__marca { display: none; }
+  .hero__horario { order: 1; }
+  .hero__botones { margin-top: 14px; }
+  .hero__enlaces { order: 2; margin-top: 0; }
+}
+@media (min-width: 1240px) and (min-height: 700px) and (max-height: 800px) {
+  .hero { --pecho: 74%; padding-top: 66px; }
+  .hero__texto { margin-top: calc(var(--z) * -92px); }
+}
+@media (min-width: 1240px) and (min-height: 700px) and (max-height: 760px) {
+  .hero__texto { margin-top: calc(var(--z) * -100px); }
+  .hero__titulo { font-size: 4.25rem; }
+}
+@media (min-width: 900px) and (max-height: 699px) {
+  .hero { --pecho: 74%; }
+  .hero__marca { display: none; }
+  .hero__texto { margin-top: calc(var(--z) * -92px); }
+  .hero__titulo { font-size: 4rem; }
+  .hero__botones { margin-top: 12px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jefe__tiro { animation: tiro 1.2s steps(12) infinite; }
+  .jefe__tiro--2 { animation-delay: -.4s; }
+  .jefe__tiro--3 { animation-delay: -.8s; }
+  .jefe__nave { animation: flota 4s steps(6) infinite; }
+}
+@keyframes tiro { to { transform: translate(34px, 52px); } }

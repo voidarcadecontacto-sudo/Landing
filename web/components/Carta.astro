@@ -1,5 +1,5 @@
 ---
-// Carta-foto decorativa del inicio (solo en pantallas grandes).
+// Carta-foto de la portada (mazo de Nosotros.astro).
 import Foto from './Foto.astro';
 
 interface Props {
@@ -12,6 +12,6 @@ const { clase, foto, nombre, dato } = Astro.props;
 ---
 
 <figure class={`pcard pcard--${clase}`}>
-  <Foto base={`/img/sitio/carta-${foto}`} anchos={[240, 480]} sizes="200px" width={240} height={320} alt="" />
+  <Foto base={`/img/sitio/carta-${foto}`} anchos={[240, 480]} sizes="(min-width: 760px) 200px, 46vw" width={240} height={320} alt="" />
   <figcaption><span class="pcard__name">{nombre}</span><span class="pcard__meta">{dato}</span></figcaption>
 </figure>

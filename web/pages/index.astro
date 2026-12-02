@@ -31,22 +31,28 @@ import { nodoNegocio, nodoPreguntas, nodoSitio } from '../data/schema';
   ruta="/"
   schema={[nodoNegocio(), nodoSitio(), nodoPreguntas(preguntas.inicio)]}
 >
-  <link slot="head" rel="preload" href="/img/logo-256.webp" as="image" type="image/webp" />
+  {/* El cielo es lo más grande de la primera pantalla (LCP) y lo pide el CSS; el jefe ya va en el HTML */}
+  <link slot="head" rel="preload" href="/img/pixel/cielo.webp" as="image" type="image/webp" fetchpriority="high" />
   <Iconos />
   <Nav />
   <Hero />
   <Ticker />
   <main id="contenido">
-    <Temporada />
     <Nosotros />
+    <Temporada />
+    <Galeria />
+    <Ticker adorno />
     <Tarifas />
-    <Menu><Fragment slot="pie">{' '}<a href="/menu/">Abre el menú en su propia página</a>.</Fragment></Menu>
-    <Galeria>
-      <Clips />
-      <Torneos />
-      <p class="note section__foot"><a href="/torneos/">Más sobre los torneos</a></p>
-    </Galeria>
-    <Fiestas><Fragment slot="pie">{' '}<a href="/fiestas/">Cómo se aparta una fiesta</a>.</Fragment></Fiestas>
+    <Menu plegable><Fragment slot="pie">{' '}<a href="/menu/">Abre el menú en su propia página</a>.</Fragment></Menu>
+    <section class="section" id="torneos" aria-labelledby="t-torneos">
+      <div class="wrap">
+        <h2 class="title titulo" id="t-torneos">Así se juega <span class="title__accent">en Void.</span></h2>
+        <Clips />
+        <Torneos />
+        <p class="note section__foot titulo"><a href="/torneos/">Más sobre los torneos</a></p>
+      </div>
+    </section>
+    <Fiestas plegable><Fragment slot="pie">{' '}<a href="/fiestas/">Cómo se aparta una fiesta</a>.</Fragment></Fiestas>
     <Reservas />
     <Preguntas lista={preguntas.inicio} />
     <Ubicacion />

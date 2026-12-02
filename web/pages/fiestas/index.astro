@@ -21,7 +21,7 @@ const servicio = nodoServicio(ruta, 'Void Arcade Party', 'Fiestas y eventos priv
     nombre={nombre}
     texto={`Cierra el local para tu grupo en ${negocio.direccion.ciudad}. Hay paquetes para hasta ${grupos} personas, con torneo, challenge del simulador y un anfitrión VOID que dirige la fiesta.`}
   >
-    <Fragment slot="titulo">Fiestas y eventos <span class="title__accent">privados</span></Fragment>
+    <Fragment slot="titulo"><span class="placa">Fiestas</span> y eventos <span class="title__accent">privados</span></Fragment>
     <BotonWhatsApp mensaje={mensajeFiesta}>Pedir cotización</BotonWhatsApp>
     <a class="btn btn--ghost" href="#fiestas">Ver los paquetes</a>
     <Foto
@@ -34,18 +34,23 @@ const servicio = nodoServicio(ruta, 'Void Arcade Party', 'Fiestas y eventos priv
       height={675}
       alt="Sala de Void Arcade llena de asistentes durante un torneo"
     />
+    <Fragment slot="escena">
+      <span class="sprite cuadros npc npc--4"></span>
+      <img class="sprite" src="/img/pixel/sofa.webp" width="112" height="62" alt="" />
+      <span class="sprite cuadros npc npc--1"></span>
+    </Fragment>
   </Cabecera>
 
   <Fiestas>
     <Fragment slot="cabeza">
-      <h2 class="title" id="t-fiestas">Escoge tu <span class="title__accent">paquete</span></h2>
-      <p class="lead">Los tres traen local privado, torneo, challenge del simulador, fotos y premios. Cambian las horas, el número de personas, las bebidas, los snacks y el video.</p>
+      <h2 class="title titulo" id="t-fiestas">Escoge <span class="title__accent">tu paquete.</span></h2>
+      <p class="lead lead--texto">Los tres traen local privado, torneo, challenge del simulador, fotos y premios. Cambian las horas, el número de personas, las bebidas, los snacks y el video.</p>
     </Fragment>
   </Fiestas>
 
   <section class="section" aria-labelledby="t-apartar">
     <div class="wrap">
-      <div class="section__head"><h2 class="title" id="t-apartar">Cómo se aparta la fecha</h2></div>
+      <div class="section__head section__head--centro"><h2 class="title titulo" id="t-apartar">Cómo se aparta <span class="title__accent">la fecha.</span></h2></div>
       <Pasos
         pasos={[
           { titulo: 'Escríbenos por WhatsApp.', texto: 'Dinos el paquete que te gusta, la fecha, la hora y cuántas personas van.' },

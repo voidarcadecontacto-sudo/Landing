@@ -1,0 +1,59 @@
+---
+// /enlaces/: menú de accesos para la bio de Instagram y las demás redes (atajo: /links).
+// No sale en Google. Los botones se editan en data/enlaces.ts.
+import Base from '../../layouts/Base.astro';
+import Iconos from '../../components/Iconos.astro';
+import Icono from '../../components/Icono.astro';
+import '../../styles/secciones/escena.css';
+import '../../styles/secciones/enlaces.css';
+import { negocio } from '../../data/negocio';
+import { enlaces, externo } from '../../data/enlaces';
+
+const redes = enlaces.filter((e) => e.grupo === 'redes');
+const i = enlaces.indexOf(redes[0]);
+const antes = enlaces.slice(0, i);
+const despues = enlaces.slice(i + redes.length);
+---
+
+<Base
+  titulo="Enlaces | Void Arcade"
+  descripcion={`Accesos rápidos de Void Arcade, ${negocio.lema.toLowerCase()}: WhatsApp, Pase VOID, tarifas, menú y redes.`}
+  ruta="/enlaces/"
+  indexar={false}
+>
+  <Iconos />
+  <main class="enlaces cielo cielo--lados" id="contenido">
+    <img class="sprite cielo__nube cielo__nube--a" src="/img/pixel/nube-2.webp" width="72" height="44" alt="" />
+    <img class="sprite cielo__nube cielo__nube--b" src="/img/pixel/nube-1.webp" width="96" height="34" alt="" />
+    <div class="enlaces__caja">
+      <header class="enlaces__marca">
+        <img class="sprite enlaces__logo" src="/img/pixel/logo-pixel.webp" alt="" width="64" height="64" fetchpriority="high" />
+        <div>
+          <h1 class="enlaces__nombre"><span class="wordmark">{negocio.nombre}</span></h1>
+          <p class="enlaces__que">{negocio.lema}</p>
+          <p class="enlaces__horario"><Icono nombre="clock" tam={16} />{negocio.horario.texto}</p>
+        </div>
+      </header>
+
+      <nav class="tree" aria-label="Enlaces rápidos">
+        {
+          [antes, redes, despues].map((grupo) => {
+            const botones = grupo.map((e) => {
+              const media = e.dibujo || grupo === redes;
+              const [titulo, detalle] = e.texto.split(' · ');
+              return (
+                <a class:list={['btn', e.clase ?? 'btn--oscuro', 'tree__item', e.dibujo && 'tree__item--dibujo']} href={e.href} {...externo(e.href)}>
+                  {e.dibujo ? <img class="sprite" src={`/img/pixel/${e.dibujo}.webp`} width="48" height="48" alt="" /> : <Icono nombre={e.icono!} tam={32} class="tree__icon" />}
+                  <span class="tree__label">{titulo}{detalle && <><span class="tree__punto"> · </span><span class="tree__detalle">{detalle}</span></>}</span>
+                  {!media && <Icono nombre="arrow" tam={24} />}
+                </a>
+              );
+            });
+            return grupo === redes ? <div class="tree__redes">{botones}</div> : botones;
+          })
+        }
+      </nav>
+      <p class="enlaces__inicio"><a href="/">Ver la página principal</a></p>
+    </div>
+  </main>
+</Base>

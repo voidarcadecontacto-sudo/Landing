@@ -1,11 +1,11 @@
 /* ==========================================================================
    Void Arcade · comportamiento mínimo de la landing
    1. Cuenta regresiva de la temporada del Pase VOID.
-   2. En el celular, muestra la barra de navegación cuando ya pasaste los
-      botones del inicio (el link tree).
+   2. Cierra el menú del celular, abre los plegables en pantallas anchas y
+      esconde el botón flotante de WhatsApp donde ya hay otro a la vista.
    3. Clips de video de "El lugar": se descargan y reproducen solo en pantalla.
    Sin dependencias. Si este archivo no carga, la página sigue funcionando:
-   el contador queda oculto y la navegación vive en el link tree y el pie.
+   el contador queda oculto y el menú abre igual (es un <details>).
    ========================================================================== */
 (function () {
   'use strict';
@@ -64,31 +64,42 @@
     tick();
   }
 
-  /* ---------- 2. Barra de navegación y botón flotante ----------
-     Mientras el link tree está en pantalla, el botón flotante de WhatsApp se
-     esconde (el primer botón ya es WhatsApp y así no tapa los enlaces).
-     En el celular, la barra de navegación aparece cuando el link tree quedó arriba. */
-  var nav = document.getElementById('nav');
-  var tree = document.querySelector('.tree');
-  var wa = document.querySelector('.wa-float');
-  if (tree && 'IntersectionObserver' in window) {
-    new IntersectionObserver(function (entradas) {
-      var e = entradas[0];
-      var pasado = !e.isIntersecting && e.boundingClientRect.top < 0;
-      if (nav) nav.classList.toggle('is-visible', pasado);
-      if (wa) wa.classList.toggle('is-hidden', e.isIntersecting);
-    }).observe(tree);
-  } else if (nav) {
-    nav.classList.add('is-visible');
+  /* ---------- 2. Menú del celular y botón flotante ----------
+     El menú es un <details> y abre sin JavaScript. Aquí solo se cierra al elegir un enlace,
+     al tocar fuera o con Escape. */
+  var menu = document.querySelector('.nav__menu');
+  if (menu) {
+    document.addEventListener('click', function (e) {
+      if (menu.open && (!menu.contains(e.target) || e.target.closest('a'))) menu.open = false;
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || !menu.open) return;
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    });
   }
 
-  // En el celular, la pestaña de la página actual puede quedar fuera de la barra: se
-  // centra moviendo solo la lista (scrollIntoView podría mover toda la página).
-  var actual = document.querySelector('.nav__links a[aria-current]');
-  if (actual) {
-    var a = actual.getBoundingClientRect();
-    var l = actual.parentNode.getBoundingClientRect();
-    actual.parentNode.scrollLeft += a.left + a.width / 2 - (l.left + l.width / 2);
+  // Lo que solo se pliega en el celular ya se ve abierto en pantallas anchas (CSS): aquí se marca
+  // abierto de verdad para los lectores de pantalla y sale del recorrido con Tab.
+  if (window.matchMedia('(min-width: 640px)').matches) {
+    document.querySelectorAll('.pliega--movil').forEach(function (d) {
+      d.open = true;
+      d.firstElementChild.tabIndex = -1;
+    });
+  }
+
+  // El botón flotante se esconde mientras se vea un bloque con data-sin-flotante (ya trae WhatsApp).
+  var wa = document.querySelector('.wa-float');
+  if (wa && 'IntersectionObserver' in window) {
+    var alaVista = [];
+    var ojo = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        alaVista = alaVista.filter(function (x) { return x !== e.target; });
+        if (e.isIntersecting) alaVista.push(e.target);
+      });
+      wa.classList.toggle('is-hidden', alaVista.length > 0);
+    });
+    document.querySelectorAll('[data-sin-flotante]').forEach(function (b) { ojo.observe(b); });
   }
 
   /* ---------- 3. Clips de video ----------

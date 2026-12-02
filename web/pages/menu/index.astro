@@ -19,15 +19,19 @@ const platos = [...cocina.productos].sort((a, b) => a.precio - b.precio);
     nombre={paginas.menu.nombre}
     texto={`Comida de la cocina desde ${pesos(platos[0].precio)}, ${especialidad.nombre} a ${pesos(especialidad.precio)}, gaseosas desde ${desde(['gaseosas'])} y snacks y dulces desde ${desde(['papas', 'dulces', 'mani'])}. Pides en caja, todos los días de ${rangoHorario}`}
   >
-    <Fragment slot="titulo">Menú de <span class="title__accent">Void Arcade</span></Fragment>
+    <Fragment slot="titulo"><span class="placa">Menú</span> <span class="title__accent">de Void Arcade</span></Fragment>
     <nav class="chips" aria-label="Partes del menú">
       {[cocina, ...categorias].map((c) => <a class="chip" href={`#m-${c.id}`}>{c.titulo}</a>)}
     </nav>
+    <Fragment slot="escena">
+      {['com-hamburguesa', 'com-bubble', 'com-ramen', 'com-gaseosa'].map((s) => <img class="sprite" src={`/img/pixel/${s}.webp`} width="48" height="48" alt="" />)}
+      <span class="sprite cuadros npc npc--2"></span>
+    </Fragment>
   </Cabecera>
 
   <Menu>
     <Fragment slot="cabeza">
-      <h2 class="title" id="t-menu">Todos los precios</h2>
+      <h2 class="title titulo" id="t-menu">Todos <span class="title__accent">los precios.</span></h2>
       <p class="lead">Primero lo de la cocina; después bebidas, paquetes y dulces, ordenados por precio.</p>
     </Fragment>
   </Menu>

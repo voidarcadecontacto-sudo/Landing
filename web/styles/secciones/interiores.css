@@ -1,0 +1,79 @@
+/* Void Arcade · Páginas interiores (/menu/ /simulador/ /fiestas/ /torneos/) */
+.intro .cielo__nube--a { left: -50px; top: 14px; }
+.intro .cielo__nube--b { right: -82px; top: 8px; }
+@media (max-width: 359px) { .intro .cielo__nube--b { display: none; } }
+.intro__texto { display: grid; gap: 14px; justify-items: center; padding-block: 12px 32px; text-align: center; }
+.intro .title { font-size: clamp(1.875rem, 1.2rem + 2.8vw, 3.5rem); line-height: 1.05; }
+.intro .placa { display: table; margin: 0 auto .25em; font-size: 1.6em; line-height: 1; }
+.intro__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
+.intro .chips { justify-content: center; }
+.intro .chip { display: flex; align-items: center; min-height: 44px; }
+.intro .reparto { flex-direction: column; align-items: center; gap: 24px; }
+.intro__dibujos { display: flex; align-items: flex-end; justify-content: center; gap: 8px; }
+.intro__dibujos img { zoom: 2; }
+.intro__dibujos .intro__grande { zoom: 3; }
+@media (max-width: 899px) { .intro__dibujos img:nth-child(4), .intro__dibujos img ~ img ~ img ~ .npc { display: none; } }
+.intro__media { width: 100%; max-width: 560px; }
+.intro__media > img { box-sizing: border-box; padding: 5px; background: var(--c-ink); width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+/* Un solo clip: sin carrusel */
+.intro__media .clips { display: block; margin: 0; padding: 0; overflow: visible; }
+.intro__media:has(.clips) { max-width: 300px; }
+.intro__dibujos img[width="232"] { display: none; }
+@media (min-width: 900px) {
+  .intro .cielo__nube { zoom: 3; }
+  .intro .cielo__nube--a { left: 2%; top: 60px; }
+  .intro .cielo__nube--b { right: -20px; top: 44px; }
+  .intro .reparto { flex-direction: row; align-items: flex-end; gap: 48px; }
+  .intro__media { flex: 0 1 480px; }
+  .intro__dibujos { gap: 24px; }
+  .intro__dibujos img { zoom: 3; }
+  .intro__dibujos .intro__grande { zoom: 4; }
+  .intro__media:has(.clips) { flex: none; width: 280px; }
+}
+@media (min-width: 900px) and (max-width: 1239px) { .intro .cielo__nube { zoom: 2; } .intro .cielo__nube--a { top: 24px; } .intro__dibujos :is(.npc, img) { zoom: 2; } .intro__dibujos .intro__grande { zoom: 3; } }
+/* El jefe se hunde detrás del piso, que tapa su borde oscuro */
+@media (min-width: 1240px) { .intro__dibujos img[width="232"] { display: block; margin-bottom: -22px; zoom: 2; } }
+
+.crumbs ol { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; font-size: var(--fs-sm); color: var(--c-ink-soft); }
+.crumbs li { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.crumbs li + li::before { content: "/"; }
+.crumbs a { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; color: var(--c-ink); }
+
+.nota-centro { text-align: center; }
+.more + .clips { margin-top: 48px; }
+.more__link:not(a) { pointer-events: none; }
+
+/* Tres tarjetas con un dato grande: tiempos del simulador, torneos por paquete */
+.times { display: grid; gap: 16px; }
+.times > li { display: grid; gap: 10px; align-content: center; justify-items: center; padding-block: 32px; text-align: center; }
+.times__name { font-size: 1.5rem; color: var(--c-ink-soft); }
+.times__price { font-family: var(--f-display); font-weight: 600; font-size: clamp(3rem, 2.4rem + 2.4vw, 4.5rem); line-height: 1; }
+.times .marco--vivo .times__price { color: var(--c-accent); }
+.times__grupo { align-content: start !important; }
+.times__grupo .reparto { gap: 10px; width: 100%; margin-bottom: 8px; border-bottom: 3px solid var(--c-surface-3); }
+.times__grupo .npc { zoom: 2; }
+@media (min-width: 760px) and (max-width: 999px) { .times__grupo .reparto { gap: 0; } .times__grupo .npc { margin-inline: -3px; } }
+.times__big { text-wrap: balance; font-family: var(--f-display); font-weight: 600; font-size: var(--fs-h3); line-height: 1.1; color: var(--c-accent); }
+@media (min-width: 760px) { .times { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Pasos numerados */
+.howto { display: grid; gap: 12px; width: 100%; max-width: 46rem; margin-inline: auto; align-content: start; }
+.howto__item { display: flex; gap: 16px; align-items: center; padding: 16px; color: var(--c-ink-soft); }
+.howto__item strong { display: block; font-family: var(--f-display); font-size: var(--fs-lg); line-height: 1.25; }
+.howto__n {
+  flex: none; display: grid; place-items: center; width: 56px; height: 56px;
+  background: var(--c-accent); color: var(--c-on-accent);
+  font-family: var(--f-display); font-weight: 600; font-size: 2rem;
+}
+
+/* Enlaces a las demás páginas */
+.flechas { --w: 24px; --h: 40px; --n: 3; background-image: url('/img/pixel/flechas.webp'); }
+.more { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.more li { flex: 1 1 320px; max-width: 390px; }
+.more__link { display: flex; gap: 16px; height: 100%; padding: 14px; text-decoration: none; }
+.more__link:hover { --marco: var(--c-ink); --relleno: var(--c-surface-3); }
+.more__dibujo { flex: none; display: grid; place-items: center; width: 88px; min-height: 88px; background: var(--c-surface-3); }
+.more__link > span + span { display: grid; gap: 4px; align-content: center; }
+.more__name { font-family: var(--f-display); font-weight: 600; font-size: 1.5rem; line-height: 1.15; color: var(--c-ink); }
+.more__text { color: var(--c-ink-soft); font-size: var(--fs-sm); line-height: 1.4; }
+@media (max-width: 759px) { .more li { max-width: none; } }

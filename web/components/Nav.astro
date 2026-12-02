@@ -1,14 +1,15 @@
 ---
-// Enlace de salto y barra de navegación. La página debe tener <main id="contenido">.
-// En la portada, en el celular, la barra aparece al pasar los botones del inicio
-// (scripts/landing.js). En las demás páginas está siempre visible (nav--fija).
+// Enlace de salto y barra de navegación, siempre visible. La página debe tener
+// <main id="contenido">. En el celular los enlaces van en un menú <details>, sin JavaScript.
 // Carga scripts/landing.js, que también mueve la cuenta regresiva y los clips: como toda
 // página lleva <Nav />, así sale un solo archivo y las secciones no tienen que pedirlo.
-import { negocio } from '../data/negocio';
+import { ancla, negocio } from '../data/negocio';
 
 interface Enlace {
   texto: string;
   href: string;
+  /** Solo en el menú del celular: la barra de escritorio lleva pocos. */
+  menu?: boolean;
 }
 interface Props {
   /** Enlaces propios de la página (los usa /pase/). */
@@ -22,45 +23,47 @@ interface Props {
 const ruta = Astro.url.pathname;
 const inicio = ruta === '/';
 
-const portada: Enlace[] = [
-  { texto: 'Temporada', href: '#temporada' },
-  { texto: 'Tarifas', href: '#tarifas' },
-  { texto: 'Menú', href: '#menu' },
-  { texto: 'Horarios', href: '#horarios' },
-  { texto: 'Fotos', href: '#galeria' },
-  { texto: 'Fiestas', href: '#fiestas' },
-  { texto: 'Reservas', href: '#reservas' },
-  { texto: 'Ubicación', href: '#ubicacion' },
-];
-const interiores: Enlace[] = [
-  { texto: 'Tarifas', href: '/#tarifas' },
-  { texto: 'Menú', href: '/menu/' },
+const generales: Enlace[] = [
+  { texto: 'Temporada', href: ancla('temporada', ruta), menu: true },
+  { texto: 'Tarifas', href: ancla('tarifas', ruta) },
+  { texto: 'Menú', href: inicio ? '#menu' : '/menu/' },
   { texto: 'Simulador', href: '/simulador/' },
-  { texto: 'Fiestas', href: '/fiestas/' },
+  { texto: 'Fiestas', href: inicio ? '#fiestas' : '/fiestas/' },
   { texto: 'Torneos', href: '/torneos/' },
-  { texto: 'Reservas', href: '/#reservas' },
-  { texto: 'Ubicación', href: '/#ubicacion' },
+  { texto: 'Fotos', href: ancla('galeria', ruta), menu: true },
+  { texto: 'Horarios', href: ancla('horarios', ruta), menu: true },
+  { texto: 'Reservas', href: ancla('reservas', ruta), menu: true },
+  { texto: 'Ubicación', href: ancla('ubicacion', ruta) },
 ];
 
 const {
-  enlaces = inicio ? portada : interiores,
+  enlaces = generales,
   boton = { texto: 'Pase VOID', href: '/pase/', variante: 'primary' },
   salto = { texto: 'Saltar al contenido', href: '#contenido' },
 } = Astro.props;
+const actual = (href: string) => (href === ruta ? 'page' : undefined);
 ---
 
 <a class="skip" href={salto.href}>{salto.texto}</a>
 
-<nav class:list={['nav', !inicio && 'nav--fija']} id="nav" aria-label="Navegación principal">
+<nav class="nav" id="nav" aria-label="Navegación principal">
   <div class="nav__inner wrap">
     <a class="nav__brand" href={inicio ? '#top' : '/'} aria-label={`${negocio.nombre}, ir al inicio`}>
-      <img src="/img/logo-96.webp" alt="" width="32" height="32" />
-      <span>{negocio.nombre}</span>
+      <span class="wordmark">{negocio.nombre}</span>
     </a>
     <div class="nav__links">
-      {enlaces.map((e) => <a href={e.href} aria-current={e.href === ruta ? 'page' : undefined}>{e.texto}</a>)}
+      {enlaces.filter((e) => !e.menu).map((e) => <a href={e.href} aria-current={actual(e.href)}>{e.texto}</a>)}
+      <a class="nav__suave" href="/enlaces/">Enlaces</a>
     </div>
-    <a class={`btn btn--${boton.variante} btn--sm nav__cta`} href={boton.href}>{boton.texto}</a>
+    <a class:list={['btn', `btn--${boton.variante}`, 'btn--sm nav__cta', boton.texto.length > 10 && 'nav__cta--largo']} href={boton.href}>{boton.texto}</a>
+    <details class="nav__menu">
+      <summary class="btn btn--sm">Menú</summary>
+      <div class="nav__panel">
+        <a class="nav__destaca" href={boton.href}>{boton.texto}</a>
+        {enlaces.filter((e) => e.href !== boton.href).map((e) => <a href={e.href} aria-current={actual(e.href)}>{e.texto}</a>)}
+        <a href="/enlaces/">Enlaces</a>
+      </div>
+    </details>
   </div>
 </nav>
 

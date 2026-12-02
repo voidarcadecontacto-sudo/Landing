@@ -1,59 +1,48 @@
 ---
-// Inicio: el "link tree" de Instagram. No cambies el orden ni los enlaces de `arbol`
-// sin el visto bueno del dueño: es la página a la que llega la gente desde Instagram.
+// Inicio de la portada: el jefe oni-mecha sobre el cielo, el titular y dos botones.
+// Los accesos de Instagram ("link tree") viven en /enlaces/ (data/enlaces.ts).
 import Icono from './Icono.astro';
-import Carta from './Carta.astro';
-import { negocio, pesos, whatsapp } from '../data/negocio';
-import { estaciones, precioHora } from '../data/tarifas';
-
-const arbol: { texto: string; icono: string; href: string; clase?: string }[] = [
-  { texto: 'Escríbenos por WhatsApp', icono: 'wa', href: whatsapp(), clase: 'tree__item--wa' },
-  { texto: 'Pase VOID · consulta tus sellos', icono: 'ticket', href: '/pase/', clase: 'tree__item--pase' },
-  { texto: 'Tarifas de juego', icono: 'ctrl', href: '#tarifas' },
-  { texto: 'Menú de snacks y bebidas', icono: 'food', href: '#menu' },
-  { texto: 'Instagram', icono: 'ig', href: negocio.redes.instagram },
-  { texto: 'TikTok', icono: 'tt', href: negocio.redes.tiktok },
-  { texto: 'Facebook', icono: 'fb', href: negocio.redes.facebook },
-  { texto: 'Fiestas y eventos privados', icono: 'party', href: '#fiestas' },
-  { texto: 'Reservar o alquilar el local', icono: 'cal', href: '#reservas' },
-  { texto: 'Cómo llegar y calificarnos', icono: 'pin', href: '#ubicacion' },
-];
-
-const externo = (href: string) => (href.startsWith('http') ? { target: '_blank', rel: 'noopener' } : {});
+import { negocio } from '../data/negocio';
+import '../styles/secciones/escena.css';
+import '../styles/secciones/hero.css';
 ---
 
-<header class="hero" id="top">
-  <div class="hero__stage wrap">
-    <div class="hero__cards hero__cards--left" aria-hidden="true">
-      <Carta clase="a" foto="sala" nombre="Sala de consolas" dato="Xbox y Switch" />
-      <Carta clase="b" foto="mario" nombre="Mario Kart" dato={estaciones.switch2.nombre} />
-    </div>
+<header class="hero cielo" id="top">
+  <img class="sprite cielo__nube cielo__nube--a" src="/img/pixel/nube-1.webp" width="96" height="34" alt="" />
+  <img class="sprite cielo__nube cielo__nube--b" src="/img/pixel/nube-2.webp" width="72" height="44" alt="" />
+  <img class="sprite cielo__nube hero__nube" src="/img/pixel/nube-3.webp" width="110" height="28" alt="" />
 
-    <div class="hero__center">
-      <img class="hero__logo" src="/img/logo-256.webp" alt="Logo de Void Arcade" width="128" height="128" fetchpriority="high" />
-      <p class="hero__kicker">Cyber, sala de juegos y simulador en {negocio.direccion.ciudad}</p>
-      <h1 class="hero__title">Void <span>Arcade</span></h1>
-      <p class="hero__hours">
-        <Icono nombre="clock" tam={16} />
-        {negocio.horario.texto}
-      </p>
+  <p class="hero__marca" aria-hidden="true"><span class="wordmark">{negocio.nombre}</span></p>
 
-      <nav class="tree" aria-label="Enlaces rápidos">
-        {
-          arbol.map((e) => (
-            <a class:list={['tree__item', e.clase]} href={e.href} {...externo(e.href)}>
-              <Icono nombre={e.icono} tam={22} class="tree__icon" />
-              <span class="tree__label">{e.texto}</span>
-              <Icono nombre="arrow" class="tree__arrow" />
-            </a>
-          ))
-        }
-      </nav>
-    </div>
+  {/* Todo lo de adentro se mide en pixeles del dibujo: el conjunto se agranda con zoom */}
+  <div class="jefe" aria-hidden="true">
+    <img class="sprite" src="/img/pixel/jefe.webp" width="232" height="210" fetchpriority="high" alt="" />
+    <span class="sprite cuadros jefe__ojos"></span>
+    <span class="sprite cuadros jefe__golpe"></span>
+    <img class="sprite jefe__nave" src="/img/pixel/nave.webp" width="76" height="46" alt="" />
+    {[1, 2, 3].map((n) => <span class={`jefe__tiro jefe__tiro--${n}`} />)}
+  </div>
 
-    <div class="hero__cards hero__cards--right" aria-hidden="true">
-      <Carta clase="c" foto="simulador" nombre="Simulador" dato={`${pesos(precioHora(estaciones.simulador))} la hora`} />
-      <Carta clase="d" foto="bubble" nombre="Bubble tea taro" dato="La especialidad" />
+  <div class="hero__texto wrap">
+    <h1 class="title titulo hero__titulo">
+      <span class="visually-hidden">{negocio.nombre}: </span>
+      <span class="placa">Tu turno</span> <span class="title__accent">de jugar.</span>
+      <span class="hero__lema">{negocio.lema}</span>
+    </h1>
+    <p class="hero__horario"><Icono nombre="clock" tam={16} />{negocio.horario.texto}</p>
+    {/* Sin el botón flotante de WhatsApp encima: en pantallas chicas taparía "Pase VOID" */}
+    <div class="hero__botones" data-sin-flotante>
+      <a class="btn btn--primary btn--lg" href="#tarifas">Ver tarifas</a>
+      <a class="btn btn--ghost btn--lg" href="/pase/">Pase VOID</a>
     </div>
+    <a class="hero__enlaces" href="/enlaces/">Todos los enlaces</a>
+  </div>
+
+  <div class="hero__lado hero__lado--a" aria-hidden="true">
+    <span class="sprite cuadros arcade"></span>
+    <span class="sprite cuadros npc"></span>
+  </div>
+  <div class="hero__lado hero__lado--b" aria-hidden="true">
+    <img class="sprite" src="/img/pixel/sofa.webp" width="112" height="62" alt="" />
   </div>
 </header>

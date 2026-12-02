@@ -6,60 +6,96 @@ import ListaPrecios from './ListaPrecios.astro';
 import { bajo, type Nivel } from './niveles';
 import { pesos } from '../data/negocio';
 import { categorias, cocina, especialidad, toppings } from '../data/menu';
+import '../styles/secciones/menu.css';
 
 interface Props {
   nivel?: Nivel;
+  /** En el celular las categorías salen cerradas (portada). */
+  plegable?: boolean;
 }
-const { nivel: H = 'h2' } = Astro.props;
+const { nivel: H = 'h2', plegable = false } = Astro.props;
 const Sub = bajo(H);
 const Sub2 = bajo(H, 2);
+const Caja = plegable ? 'details' : 'section';
+const Cabeza = plegable ? 'summary' : 'div';
+
+// Dibujo de cada categoría (img/pixel): archivo, ancho, alto y escala entera.
+// Una categoría nueva sin dibujo sale solo con su título.
+const dibujos: Record<string, [string, number, number, number]> = {
+  gaseosas: ['com-gaseosa', 48, 48, 2],
+  energia: ['corazon', 16, 14, 4],
+  jugos: ['pocion-2', 24, 32, 3],
+  papas: ['com-snack', 48, 48, 2],
+  dulces: ['com-dulce', 48, 48, 2],
+  mani: ['com-mani', 48, 48, 2],
+};
 ---
 
-<section class="section section--deep" id="menu" aria-labelledby="t-menu">
+<section class="section section--deep menu-seccion" id="menu" aria-labelledby="t-menu">
   <div class="wrap">
-    <div class="section__head">
+    <div class="vida" aria-hidden="true">
+      <img class="sprite sprite--x3" src="/img/pixel/corazon.webp" width="16" height="14" loading="lazy" alt="" />
+      <img class="sprite sprite--x3" src="/img/pixel/barra-vida.webp" width="64" height="12" loading="lazy" alt="" />
+    </div>
+    <div class="section__head section__head--centro">
       <slot name="cabeza">
-        <H class="title" id="t-menu">El menú</H>
+        <H class="title titulo" id="t-menu">El menú <span class="title__accent">que te recarga.</span></H>
         <p class="lead">Bebidas, snacks y comida de la cocina para no soltar el control.</p>
       </slot>
     </div>
 
     <div class="menu">
-      <div class="menu__feature">
-        <article class="dish dish--special">
-          <Foto class="dish__media" base="/img/sitio/menu-bubble" anchos={[400, 800]} sizes="(min-width: 1240px) 380px, (min-width: 900px) 32vw, calc(100vw - 32px)" width={800} height={1000} alt="Vaso de bubble tea de taro con crema y perlas de tapioca junto a un control de consola" />
-          <div class="dish__body">
+      <article class="dish">
+        <Foto class="dish__media" base="/img/sitio/menu-bubble" anchos={[400, 800]} sizes="(min-width: 1240px) 660px, (min-width: 1000px) 54vw, calc(100vw - 56px)" width={800} height={1000} alt="Vaso de bubble tea de taro con crema y perlas de tapioca junto a un control de consola" />
+        <div class="dish__body">
+          <img class="sprite dish__dibujo" src="/img/pixel/com-bubble.webp" width="48" height="48" loading="lazy" alt="" />
+          <div class="dish__texto">
             <Sub class="dish__kicker">La especialidad de la casa</Sub>
             <p class="dish__name">{especialidad.nombre}</p>
-            <p class="dish__price">{pesos(especialidad.precio)}</p>
           </div>
-        </article>
+          <p class="dish__price placa">{pesos(especialidad.precio)}</p>
+        </div>
+      </article>
 
-        <section class="menu-group menu-group--card" aria-labelledby={`m-${cocina.id}`}>
-          <Foto class="menu-group__media" base="/img/sitio/menu-ramen" anchos={[400, 800]} sizes="(min-width: 1240px) 380px, (min-width: 1000px) 32vw, calc(100vw - 32px)" width={800} height={600} alt="Mano sosteniendo un plato de ramen con huevo, maíz y algas frente a un gato de neón rosado" />
+      <section class="menu-group menu-group--card" aria-labelledby={`m-${cocina.id}`}>
+        <Foto class="menu-group__media" base="/img/sitio/menu-ramen" anchos={[400, 800]} sizes="(min-width: 1240px) 460px, (min-width: 1000px) 38vw, calc(100vw - 56px)" width={800} height={600} alt="Mano sosteniendo un plato de ramen con huevo, maíz y algas frente a un gato de neón rosado" />
+        <div class="menu-group__cabeza">
+          <img class="sprite sprite--x2" src="/img/pixel/com-hamburguesa.webp" width="48" height="48" loading="lazy" alt="" />
           <Sub class="menu-group__title" id={`m-${cocina.id}`}>{cocina.titulo}</Sub>
-          <ListaPrecios productos={cocina.productos} />
-          <div class="ramen">
+        </div>
+        <ListaPrecios productos={cocina.productos} />
+        <div class="ramen">
+          <img class="sprite sprite--x2" src="/img/pixel/com-ramen.webp" width="48" height="48" loading="lazy" alt="" />
+          <div>
             <Sub2 class="ramen__title">Arma tu ramen</Sub2>
             <p class="note">Toppings a {pesos(toppings.precio)} cada uno. Las gyozas valen {pesos(toppings.precioGyozas)}.</p>
-            <ul class="chips">{toppings.lista.map((t) => <li class="chip">{t}</li>)}</ul>
           </div>
-        </section>
-      </div>
+          <ul class="chips">{toppings.lista.map((t) => <li class="chip">{t}</li>)}</ul>
+        </div>
+      </section>
 
-      <div class="menu__board">
+      <div class="menu__board marco">
         {
-          categorias.map((c) => (
-            <section class="menu-group" aria-labelledby={`m-${c.id}`}>
-              <Sub class="menu-group__title" id={`m-${c.id}`}>{c.titulo}</Sub>
-              {c.soloAdultos && <p class="badge badge--warn">Solo mayores de 18 años.</p>}
-              <ListaPrecios productos={c.productos} />
-            </section>
-          ))
+          categorias.map((c) => {
+            const [archivo, w, h, x] = dibujos[c.id] ?? [];
+            return (
+              <Caja class:list={['menu-group', c.productos.length > 9 && 'menu-group--larga', plegable && 'pliega pliega--movil']} aria-labelledby={`m-${c.id}`}>
+                <Cabeza class="menu-group__cabeza">
+                  {archivo && <img class={`sprite sprite--x${x}`} src={`/img/pixel/${archivo}.webp`} width={w} height={h} loading="lazy" alt="" />}
+                  {c.soloAdultos && <span class="mas18 muesca" aria-hidden="true">+18</span>}
+                  <div>
+                    <Sub class="menu-group__title" id={`m-${c.id}`}>{c.titulo}</Sub>
+                    {c.soloAdultos && <p class="badge badge--warn">Solo mayores de 18 años.</p>}
+                  </div>
+                </Cabeza>
+                <ListaPrecios productos={c.productos} />
+              </Caja>
+            );
+          })
         }
       </div>
     </div>
 
-    <p class="note section__foot">Pide en caja · Precios en pesos colombianos · Pago en efectivo o transferencia.<slot name="pie" /></p>
+    <p class="note section__foot menu__pie">Pide en caja · Precios en pesos colombianos · Pago en efectivo o transferencia.<slot name="pie" /></p>
   </div>
 </section>

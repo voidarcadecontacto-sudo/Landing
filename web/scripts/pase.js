@@ -100,9 +100,12 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function icono(id, tam) {
-    var t = tam ? ' width="' + tam + '" height="' + tam + '"' : '';
-    return '<svg' + t + ' fill="currentColor" aria-hidden="true"><use href="#' + id + '"/></svg>';
+  function icono(id) {
+    return '<svg width="16" height="16" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true"><use href="#' + id + '"/></svg>';
+  }
+  // Dibujo pixelado de /img/pixel (decorativo). El tamaño en pantalla lo da la clase.
+  function dibujo(nombre, lado, clase) {
+    return '<img class="sprite ' + (clase || '') + '" src="/img/pixel/' + nombre + '.webp" width="' + lado + '" height="' + lado + '" alt="">';
   }
   function plural(n, uno, varios) {
     return n === 1 ? '1 ' + uno : n + ' ' + varios;
@@ -269,18 +272,18 @@
   }
 
   function noEncontrado(q) {
-    return '<div class="empty">' +
+    return '<div class="empty marco">' +
       '<p class="empty__title">No encontramos ese jugador.</p>' +
       '<p class="body-text">Pide en caja que te registren. Solo necesitamos tu nombre y tu teléfono o tu @instagram.</p>' +
       '<p class="note">Buscaste: <strong>' + esc(q) + '</strong>. Si ya tienes pase, prueba con otro dato: tu teléfono, tu @instagram o el número de tarjeta que te dimos (como V-0012).</p>' +
       '<div class="empty__actions">' +
         '<button class="btn btn--primary btn--sm" type="button" data-enfocar>Probar con otro dato</button>' +
-        '<a class="btn btn--ghost btn--sm" href="#como-funciona">Cómo pedir mi pase</a>' +
+        '<a class="btn btn--oscuro btn--sm" href="#como-funciona">Cómo pedir mi pase</a>' +
       '</div></div>';
   }
 
   function fallo(msg) {
-    return '<div class="empty empty--error">' +
+    return '<div class="empty empty--error marco">' +
       '<p class="empty__title">' + esc(msg) + '</p>' +
       '<div class="empty__actions"><button class="btn btn--primary btn--sm" type="button" data-reintentar>Intentar de nuevo</button></div>' +
       '</div>';
@@ -300,25 +303,25 @@
 
     // Cifras de temporada
     html += '<div class="stats">' +
-      '<div class="stat stat--rank">' +
+      '<div class="stat stat--rank marco">' +
         (season.rank ? '<span class="stat__value">#' + season.rank + '</span>' : '<span class="stat__value stat__value--muted">Sin puesto</span>') +
         '<span class="stat__label">' + (season.rank ? 'Puesto en el ranking' : 'Suma tu primer sello') + '</span></div>' +
-      '<div class="stat"><span class="stat__value">' + (season.stamps || 0) + '</span><span class="stat__label">Sellos en la temporada</span></div>' +
-      '<div class="stat"><span class="stat__value">' + (season.cardsCompleted || 0) + '</span><span class="stat__label">Tarjetas completas</span></div>' +
+      '<div class="stat marco"><span class="stat__value">' + (season.stamps || 0) + '</span><span class="stat__label">Sellos en la temporada</span></div>' +
+      '<div class="stat marco"><span class="stat__value">' + (season.cardsCompleted || 0) + '</span><span class="stat__label">Tarjetas completas</span></div>' +
       '</div>';
 
     if (antes) {
-      html += '<div class="panel panel--warn"><p class="panel__title">La temporada arranca el ' + esc(fechaLarga(prog.start)) + '</p>' +
+      html += '<div class="panel panel--warn marco"><p class="panel__title">La temporada arranca el ' + esc(fechaLarga(prog.start)) + '</p>' +
         '<p class="panel__text">Ya estás registrado. Desde ese día empiezas a sumar sellos y tu tarjeta cuenta sus 30 días desde ahí.</p></div>';
     } else if (despues) {
-      html += '<div class="panel"><p class="panel__title">La temporada terminó</p>' +
+      html += '<div class="panel marco"><p class="panel__title">La temporada terminó</p>' +
         '<p class="panel__text">El Pase VOID cerró el ' + esc(fechaLarga(prog.end, true)) + '. Desde ese día no se registran sellos ni se canjean premios. Gracias por jugar en Void.</p></div>';
     }
 
     // Lo que falta (después del cierre, el aviso de arriba ya lo dice todo)
     if (!despues && card) html += panelFalta(card);
     else if (!despues) {
-      html += '<div class="panel"><p class="panel__title">Aún no tienes tarjeta activa</p>' +
+      html += '<div class="panel marco"><p class="panel__title">Aún no tienes tarjeta activa</p>' +
         '<p class="panel__text">Con tu primer sello en caja te entregamos una tarjeta nueva.</p></div>';
     }
 
@@ -358,12 +361,12 @@
       var fecha = '';
       if (s) {
         var horas = s.kind === 'horas';
-        sello = '<span class="stamp stamp--' + (horas ? 'horas' : 'comida') + '">' +
-          icono(horas ? 'i-ctrl' : 'i-food') + '</span>';
+        sello = dibujo(horas ? 'sello-horas' : 'sello-comida', 32, 'sello sello--puesto');
         fecha = fechaCorta(s.date);
         etiqueta += 'sello de ' + (horas ? 'horas' : 'comida') + ' del ' + fechaLarga(s.date) + '.';
       } else {
-        sello = '<span class="stamp' + (premio ? ' stamp--prize' : '') + '">' + n + '</span>';
+        sello = dibujo('sello-vacio', 32, 'sello');
+        fecha = String(n);
         etiqueta += 'vacía.';
       }
       if (premio) {
@@ -376,20 +379,17 @@
 
     var meta = card ? 'Tarjeta n.º ' + card.seq + ' · ' + plural(card.total != null ? card.total : sellos.length, 'sello', 'sellos') + ' de 5' : 'Sin tarjeta activa';
 
-    return '<article class="pass" aria-label="Tarjeta del Pase VOID de ' + esc(d.alias) + '">' +
-      '<div class="pass__inner">' +
-        '<div class="pass__top">' +
-          '<img src="/img/logo-96.webp" alt="" width="36" height="36">' +
-          '<div class="pass__id"><p class="pass__brand">Pase VOID</p><p class="pass__meta">' + esc(meta) + '</p></div>' +
-          '<span class="pass__code">#' + esc(d.code) + '</span>' +
-        '</div>' +
-        '<p class="pass__alias">' + esc(d.alias) + '</p>' +
-        (card ? '<div class="pass__state">' + estadoTarjeta(card, hoy, cierre) + '</div>' : '') +
-        '<ol class="pass__slots">' + slots + '</ol>' +
-        '<ul class="pass__legend" aria-hidden="true"><li><i class="is-horas"></i>Horas</li><li><i class="is-comida"></i>Comida</li></ul>' +
-        '<div class="pass__tear" aria-hidden="true"></div>' +
-        '<ul class="pass__prizes">' + premioFila(3, card) + premioFila(5, card) + '</ul>' +
-      '</div></article>';
+    return '<article class="pass marco marco--acento" aria-label="Tarjeta del Pase VOID de ' + esc(d.alias) + '">' +
+      '<div class="pass__top">' +
+        dibujo('logo-pixel', 64, 'pass__logo') +
+        '<div class="pass__id"><p class="pass__brand">Pase VOID</p><p class="pass__alias">' + esc(d.alias) + '</p><p class="pass__meta">' + esc(meta) + '</p></div>' +
+        '<span class="pass__code">#' + esc(d.code) + '</span>' +
+      '</div>' +
+      (card ? '<div class="pass__state">' + estadoTarjeta(card, hoy, cierre) + '</div>' : '') +
+      '<ol class="pass__slots">' + slots + '</ol>' +
+      '<ul class="pass__legend" aria-hidden="true"><li>' + dibujo('sello-horas', 32) + 'Horas</li><li>' + dibujo('sello-comida', 32) + 'Comida</li></ul>' +
+      '<ul class="pass__prizes">' + premioFila(3, card) + premioFila(5, card) + '</ul>' +
+      '</article>';
   }
 
   // `cierre` = fin de temporada si ya pasó: la tarjeta se muestra cerrada, sin cuenta regresiva.
@@ -413,15 +413,15 @@
     var est = card ? card['prize' + n] : 'bloqueado';
     var e = ESTADO_PREMIO[est] || ESTADO_PREMIO.bloqueado;
     return '<li class="pprize pprize--' + esc(est) + '">' +
-      '<span class="pprize__icon">' + icono(e.icono) + '</span>' +
+      '<span class="pprize__arte">' + dibujo(n === 3 ? 'com-gaseosa' : 'com-ramen', 48) + '</span>' +
       '<div><p class="pprize__label">' + PREMIOS[n].titulo + '</p><p class="pprize__prize">' + PREMIOS[n].premio + '</p></div>' +
-      '<span class="badge ' + e.badge + '">' + e.texto + '</span>' +
+      '<span class="badge ' + e.badge + '">' + icono(e.icono) + e.texto + '</span>' +
       '</li>';
   }
 
   function puntos(llenos, total, clase) {
     var h = '';
-    for (var i = 0; i < total; i++) h += '<i' + (i < llenos ? ' class="' + clase + '"' : '') + '></i>';
+    for (var i = 0; i < total; i++) h += dibujo(i < llenos ? clase : 'sello-vacio', 32);
     return '<span class="pips__dots" aria-hidden="true">' + h + '</span>';
   }
 
@@ -432,7 +432,7 @@
     var cerrada = card.status !== 'activa' || card.prize5 === 'canjeado';
     var listo = card.prize3 === 'disponible' || card.prize5 === 'disponible';
 
-    var html = '<div class="panel' + (listo ? ' panel--accent' : '') + '">' +
+    var html = '<div class="panel marco' + (listo ? ' marco--acento' : '') + '">' +
       '<p class="panel__title">' + (listo ? 'Tienes un premio listo' : cerrada ? 'Tu tarjeta' : 'Lo que te falta') + '</p>' +
       '<p class="panel__text">' + esc(card.missing || '') + '</p>';
 
@@ -444,9 +444,9 @@
         ? 'Llegaste al máximo de sellos de horas en esta tarjeta.'
         : 'Puedes sumar ' + plural(3 - horas, 'sello más', 'sellos más') + ' de horas en esta tarjeta.';
       html += '<div class="pips">' +
-        '<div class="pips__row"><span class="pips__label"><strong>Comida:</strong> ' + comida + ' de 2 mínimo</span>' + puntos(comida, 2, 'is-comida') +
+        '<div class="pips__row"><span class="pips__label"><strong>Comida:</strong> ' + comida + ' de 2 mínimo</span>' + puntos(comida, 2, 'sello-comida') +
           '<span class="pips__hint">' + hintComida + '</span></div>' +
-        '<div class="pips__row"><span class="pips__label"><strong>Horas:</strong> ' + horas + ' de 3 máximo</span>' + puntos(horas, 3, 'is-horas') +
+        '<div class="pips__row"><span class="pips__label"><strong>Horas:</strong> ' + horas + ' de 3 máximo</span>' + puntos(horas, 3, 'sello-horas') +
           '<span class="pips__hint">' + hintHoras + '</span></div>' +
         '</div>';
     }
@@ -473,7 +473,7 @@
       badge = '<span class="badge">Disponible</span>';
       texto = 'Aún no subes tu historia esta semana. Etiqueta a @voidarcadecy con la ubicación, muéstrala en caja y juega 1 hora gratis.';
     }
-    return '<div class="panel"><p class="panel__title">' + cab + badge + '</p><p class="panel__text">' + texto + '</p></div>';
+    return '<div class="panel marco"><p class="panel__title">' + cab + badge + '</p><p class="panel__text">' + texto + '</p></div>';
   }
 
   /* ---------- Acciones del resultado ---------- */
@@ -541,10 +541,10 @@
   function cargarRanking() {
     api('/api/pase/ranking').then(function (r) {
       if (!r.ok || !r.data || !Array.isArray(r.data.top)) {
-        rankingCuerpo.innerHTML = '<div class="empty empty--error"><p class="body-text">No pudimos cargar el ranking.</p>' +
-          '<div class="empty__actions"><button class="btn btn--ghost btn--sm" type="button" data-reintentar>Intentar de nuevo</button></div></div>';
+        rankingCuerpo.innerHTML = '<div class="empty empty--error marco"><p class="body-text">No pudimos cargar el ranking.</p>' +
+          '<div class="empty__actions"><button class="btn btn--oscuro btn--sm" type="button" data-reintentar>Intentar de nuevo</button></div></div>';
         rankingCuerpo.querySelector('[data-reintentar]').addEventListener('click', function () {
-          rankingCuerpo.innerHTML = '<p class="board__empty">Cargando el ranking…</p>';
+          rankingCuerpo.innerHTML = '<p class="board__empty marco">Cargando el ranking…</p>';
           cargarRanking();
         });
         return;
@@ -560,7 +560,7 @@
     if (!data.top.length) {
       programaListo.then(function () {
         var inicio = estado.programa.start;
-        rankingCuerpo.innerHTML = '<p class="board__empty">' + (estado.hoy < inicio
+        rankingCuerpo.innerHTML = '<p class="board__empty marco">' + (estado.hoy < inicio
           ? 'El ranking arranca el ' + esc(fechaLarga(inicio)) + ' con los primeros sellos de la temporada.'
           : 'Todavía nadie suma sellos. El primer sello te pone de primero.') + '</p>';
       });
@@ -568,8 +568,9 @@
       return;
     }
     var filas = data.top.map(function (f) {
-      return '<li class="board__row board__row--' + f.pos + '" data-pos="' + f.pos + '">' +
+      return '<li class="board__row marco board__row--' + f.pos + '" data-pos="' + f.pos + '">' +
         '<span class="board__pos">' + f.pos + '</span>' +
+        dibujo('avatar-' + ((f.pos + 2) % 8 + 1), 72, 'board__avatar') +
         '<span class="board__alias">' + esc(f.alias) + '</span>' +
         '<span class="board__cards">' + (f.cardsCompleted ? plural(f.cardsCompleted, 'tarjeta completa', 'tarjetas completas') : '') + '</span>' +
         '<span class="board__stamps"><strong>' + f.stamps + '</strong><span>' + (f.stamps === 1 ? 'sello' : 'sellos') + '</span></span>' +

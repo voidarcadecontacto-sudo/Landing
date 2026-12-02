@@ -1,56 +1,85 @@
 ---
-// "El lugar": fotos (data/galeria.json, la genera ./actualizar-galeria.sh). Lo que vaya
-// dentro de <Galeria>...</Galeria> sale debajo de las fotos (en la portada: Clips y Torneos).
+// "Conoce la sala": fotos (data/galeria.json, la genera ./actualizar-galeria.sh) y avatares en
+// filas inclinadas que se mueven. Se detienen al pasar el cursor, al enfocarlas o con "Ver las
+// fotos quietas"; con movimiento reducido salen quietas de una. Todo es CSS.
+// Lo que vaya dentro de <Galeria>...</Galeria> sale debajo.
 import Foto from './Foto.astro';
 import type { Nivel } from './niveles';
 import fotos from '../data/galeria.json';
+import '../styles/secciones/galeria.css';
 
 interface Props {
   nivel?: Nivel;
 }
 const { nivel: H = 'h2' } = Astro.props;
 
-// Reparte n fotos en filas de 2 y 3 alternadas, sin dejar huecos.
-// 7 -> [2, 3, 2] · 6 -> [3, 3] · 5 -> [2, 3] · 4 -> [2, 2] · 1 -> [1]
-function filas(n: number): number[] {
-  if (n === 6) return [3, 3];
-  const resultado: number[] = [];
-  let siguiente = 2;
-  while (n > 0) {
-    if (n === 4) return [...resultado, 2, 2];
-    const fila = n <= 3 ? n : siguiente;
-    resultado.push(fila);
-    n -= fila;
-    siguiente = 5 - siguiente;
-  }
-  return resultado;
-}
+const FILAS = 3;
+const AVATARES = 8;
+const POR_FILA = 6; // fotos que necesita una fila para llenar una pantalla ancha
 
-// Grilla de 6 columnas: cada foto ocupa 6, 3 o 2. En el celular es un carrusel y no aplica.
-const tamanos: Record<number, string> = {
-  6: '(min-width: 1240px) 1180px, (min-width: 760px) calc(100vw - 64px), 84vw',
-  3: '(min-width: 1240px) 584px, (min-width: 760px) 50vw, 84vw',
-  2: '(min-width: 1240px) 386px, (min-width: 760px) 33vw, 84vw',
-};
-const columnas = filas(fotos.length).flatMap((n) => Array<number>(n).fill(6 / n));
+// Otras fotos del sitio que completan las filas en marcha. Van sin alt: ya salen descritas en su
+// sección. Cada foto de la galería cuenta (con su alt) en una sola fila.
+const otras = [
+  '/img/fotos/ganadores-600', '/img/sitio/tarifa-simulador-480', '/video/pc-gamer', '/img/sitio/menu-ramen-400',
+  '/img/sitio/tarifa-switch-480', '/img/fotos/evento-lleno-600', '/video/tunel-neon', '/img/sitio/menu-bubble-400',
+  '/video/torneo-consolas', '/img/sitio/tarifa-xbox-480',
+].concat(fotos.map((f) => `/img/fotos/${f.nombre}-400`));
+let siguiente = 0;
+// Después de cada dos fotos va un avatar, encendido o apagado.
+const filas = Array.from({ length: FILAS }, (_, fila) => {
+  const propias = fotos.filter((_, i) => i % FILAS === fila);
+  const faltan = Math.max(0, POR_FILA - propias.length);
+  const relleno = Array.from({ length: faltan }, () => otras[siguiente++ % otras.length]);
+  const piezas: { foto?: (typeof fotos)[number]; src?: string }[] = [];
+  while (propias.length || relleno.length) {
+    if (propias.length) piezas.push({ foto: propias.shift() });
+    piezas.push(...relleno.splice(0, 2).map((src) => ({ src })));
+  }
+  return piezas.map((p, i) => ({ ...p, avatar: i % 2 ? ((fila * 3 + (i - 1) / 2) % AVATARES) + 1 : 0, vivo: (fila + (i - 1) / 2) % 2 === 0 }));
+});
 ---
 
-<section class="section" id="galeria" aria-labelledby="t-galeria">
+<section class="section galeria" id="galeria" aria-labelledby="t-galeria">
   <div class="wrap">
-    <div class="section__head">
-      <H class="title" id="t-galeria">El lugar</H>
-    </div>
+    <H class="title titulo galeria__titulo" id="t-galeria"><span class="placa">Conoce</span> <span class="title__accent">la sala.</span></H>
+  </div>
 
-    <div class="gallery" tabindex="0" role="region" aria-label="Galería de fotos">
-      {
-        fotos.map((f, i) => (
-          <figure class={`gallery__item gallery__item--w${columnas[i]}`}>
-            <Foto base={`/img/fotos/${f.nombre}`} anchos={[400, 800]} sizes={tamanos[columnas[i]]} width={800} height={600} alt={f.descripcion} />
-          </figure>
-        ))
-      }
-    </div>
+  <div class="filas" tabindex="0" role="region" aria-label="Fotos de la sala">
+    {
+      filas.map((fila) => (
+        <div class="fila">
+          {[false, true].map((copia) => (
+            <div class="tramo" aria-hidden={copia ? 'true' : undefined}>
+              {fila.map(({ foto, src, avatar, vivo }) => (
+                <>
+                  {foto ? (
+                    <Foto
+                      class="ficha ficha--foto foto-pixel"
+                      base={`/img/fotos/${foto.nombre}`}
+                      anchos={[400, 800]}
+                      sizes="(min-width: 1900px) 384px, (min-width: 1000px) 288px, 130px"
+                      width={800}
+                      height={600}
+                      alt={copia ? '' : foto.descripcion}
+                    />
+                  ) : (
+                    <img class="ficha foto-pixel" src={`${src}.webp`} width="400" height="300" loading="lazy" decoding="async" alt="" />
+                  )}
+                  {avatar > 0 && <img class:list={['ficha ficha--avatar', !vivo && 'ficha--apagada']} src={`/img/pixel/avatar-${avatar}.webp`} width="72" height="72" loading="lazy" alt="" />}
+                </>
+              ))}
+            </div>
+          ))}
+        </div>
+      ))
+    }
+  </div>
 
+  <div class="wrap">
+    <div class="galeria__pie">
+      <p class="lead">Consolas, PC gamer, torneos y algo frío para la siguiente partida.</p>
+      <label class="btn btn--sm btn--oscuro galeria__quietas"><input class="visually-hidden" type="checkbox" />Ver las fotos quietas</label>
+    </div>
     <slot />
   </div>
 </section>
