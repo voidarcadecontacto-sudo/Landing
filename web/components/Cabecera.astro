@@ -1,0 +1,29 @@
+---
+// Encabezado de las páginas interiores: ruta de navegación, título, frase y botones.
+// El título va en el slot "titulo" (para poner una parte en naranja), los botones sueltos
+// adentro, y la foto o el clip, si lleva, en el slot "media".
+interface Props {
+  /** Nombre de esta página en la ruta de navegación. */
+  nombre: string;
+  texto: string;
+}
+const { nombre, texto } = Astro.props;
+const conMedia = Astro.slots.has('media');
+---
+
+<div class="intro">
+  <div class:list={['wrap', conMedia && 'intro__grid']}>
+    <div class="intro__text">
+      <nav class="crumbs" aria-label="Ruta de navegación">
+        <ol>
+          <li><a href="/">Inicio</a></li>
+          <li aria-current="page">{nombre}</li>
+        </ol>
+      </nav>
+      <h1 class="title"><slot name="titulo" /></h1>
+      <p class="lead">{texto}</p>
+      <div class="intro__actions"><slot /></div>
+    </div>
+    {conMedia && <div class="intro__media"><slot name="media" /></div>}
+  </div>
+</div>

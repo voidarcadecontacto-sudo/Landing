@@ -1,0 +1,12 @@
+---
+// Lo que se juega en Void (texto, sin logos de terceros). La segunda lista es la copia
+// que hace continuo el desplazamiento.
+import { juegos } from '../data/tarifas';
+---
+
+<section class="ticker" aria-label="Consolas y juegos en Void Arcade">
+  <div class="ticker__track">
+    <ul class="ticker__list">{juegos.map((j) => <li>{j}</li>)}</ul>
+    <ul class="ticker__list" aria-hidden="true">{juegos.map((j) => <li>{j}</li>)}</ul>
+  </div>
+</section>

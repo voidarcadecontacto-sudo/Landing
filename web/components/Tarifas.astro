@@ -1,0 +1,102 @@
+---
+// Estaciones de juego. Precios: data/tarifas.ts.
+import Foto from './Foto.astro';
+import { bajo, type Nivel } from './niveles';
+import { ancla, pesos } from '../data/negocio';
+import { estaciones, jugadorExtra, juegosMesa, precioHora } from '../data/tarifas';
+
+interface Props {
+  nivel?: Nivel;
+}
+const { nivel: H = 'h2' } = Astro.props;
+const Sub = bajo(H);
+const { simulador, switch2, xboxSeriesS, xbox360, pc1, pc2 } = estaciones;
+const extras = [
+  { ...jugadorExtra, nota: 'Por cada jugador adicional / hora.' },
+  { ...juegosMesa, nota: 'Sin consumo. Con consumo, solo pagas lo que consumes.' },
+];
+---
+
+<section class="section" id="tarifas" aria-labelledby="t-tarifas">
+  <div class="wrap">
+    <div class="section__head">
+      <H class="title" id="t-tarifas">Estaciones de juego</H>
+      <p class="lead">Precio por hora para 1 jugador. El simulador también va por 15 o 30 minutos.</p>
+    </div>
+
+    <div class="rates">
+      <article class="rate rate--sim">
+        <Foto class="rate__media" base="/img/sitio/tarifa-simulador" anchos={[480, 960]} sizes="(min-width: 1240px) 680px, (min-width: 900px) 56vw, calc(100vw - 32px)" width={960} height={720} alt="Jugador al volante del simulador de carreras frente a la pantalla" />
+        <div class="rate__body">
+          <Sub class="rate__name">{simulador.nombre}</Sub>
+          <ul class="rate__times">
+            {
+              simulador.tiempos.map((t) => (
+                <li>
+                  <span class="price__value">{pesos(t.precio)}</span>
+                  <span class="price__unit">{t.minutos === 60 ? '1 hora' : `${t.minutos} min`}</span>
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+      </article>
+
+      <article class="rate rate--switch">
+        <Foto class="rate__media" base="/img/sitio/tarifa-switch" anchos={[480, 900]} sizes="(min-width: 1240px) 240px, (min-width: 900px) 20vw, calc(100vw - 32px)" width={900} height={675} alt="Pantalla con una partida de Mario Kart en Nintendo Switch 2" />
+        <div class="rate__body">
+          <Sub class="rate__name">{switch2.nombre}</Sub>
+          <p class="price"><span class="price__value">{pesos(precioHora(switch2))}</span><span class="price__unit">por hora</span></p>
+        </div>
+      </article>
+
+      {
+        [
+          { clase: 'xbox', filas: [xboxSeriesS, xbox360] },
+          { clase: 'pc', filas: [pc1, pc2] },
+        ].map((t) => (
+          <article class={`rate rate--${t.clase}`}>
+            {t.clase === 'xbox' && (
+              <Foto class="rate__media" base="/img/sitio/tarifa-xbox" anchos={[480, 960]} sizes="(min-width: 1240px) 240px, (min-width: 900px) 20vw, calc(100vw - 32px)" width={960} height={720} alt="Pared con pantallas de consola y el letrero de neón Eat Sleep Game Repeat" />
+            )}
+            <div class="rate__body">
+              <ul class="rate__rows">
+                {t.filas.map((e) => (
+                  <li>
+                    <Sub class="rate__name">{e.nombre}</Sub>
+                    <p class="price">
+                      <span class="price__value">{pesos(precioHora(e))}</span>
+                      <span class="price__unit">por hora</span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </article>
+        ))
+      }
+
+      <article class="rate rate--extra">
+        <div class="rate__body">
+          <ul class="rate__rows">
+            {
+              extras.map((e) => (
+                <li>
+                  <div>
+                    <Sub class="rate__name">{e.nombre}</Sub>
+                    <p class="note">{e.nota}</p>
+                  </div>
+                  <p class="price">
+                    <span class="price__value">{pesos(e.precio)}</span>
+                  </p>
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+      </article>
+    </div>
+
+    <p class="note section__foot">Precios en pesos colombianos. Pago en efectivo o transferencia. <a href={ancla('menu', Astro.url.pathname)}>Mira el menú de comida y bebidas</a> o <a href="/simulador/">todo sobre el simulador</a>.</p>
+  </div>
+</section>

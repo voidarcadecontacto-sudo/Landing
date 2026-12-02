@@ -1,0 +1,29 @@
+---
+// Preguntas frecuentes, siempre a la vista. Textos: data/preguntas.ts.
+import type { Pregunta } from '../data/preguntas';
+
+interface Props {
+  lista: Pregunta[];
+}
+const { lista } = Astro.props;
+---
+
+<section class="section" id="preguntas" aria-labelledby="t-preguntas">
+  <div class="wrap faq">
+    <h2 class="title" id="t-preguntas">Preguntas frecuentes</h2>
+    <div class="faq__list">
+      {
+        lista.map((p) => (
+          <div class="faq__item">
+            <h3 class="faq__q">{p.pregunta}</h3>
+            <p class="faq__a">
+              {p.respuesta}
+              {p.enlace && ' '}
+              {p.enlace && <a href={p.enlace.href} {...(p.enlace.href.startsWith('http') ? { target: '_blank', rel: 'noopener' } : {})}>{p.enlace.texto}</a>}
+            </p>
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>

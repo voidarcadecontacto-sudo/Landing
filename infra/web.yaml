@@ -1,0 +1,329 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Void Arcade (web) - pagina (S3 + CloudFront) y API del Pase VOID (Lambda). No guarda datos.
+
+# Se publica con infra/publicar.sh y se puede borrar y volver a crear sin perder nada:
+# la base esta en datos.yaml. Textos sin tildes: la CLI los lee en ASCII.
+# infra/cloudfront.mjs lee de aqui las CSP y la funcion Rutas para el servidor local.
+
+Parameters:
+  Entorno: { Type: String, AllowedValues: [prod, prueba] }
+  BaseBucket: { Type: String, Description: 'Salida BaseBucket de datos.yaml' }
+  OrigenSecreto: { Type: String, NoEcho: true, MinLength: 32 }
+  SetupKey: { Type: String, NoEcho: true, MinLength: 12 }
+  TemporadaInicio: { Type: String, AllowedPattern: '\d{4}-\d{2}-\d{2}', Description: 'De config/temporada.json' }
+  TemporadaFin: { Type: String, AllowedPattern: '\d{4}-\d{2}-\d{2}', Description: 'De config/temporada.json' }
+  Dominio: { Type: String, Default: '', AllowedPattern: '[a-z0-9.-]*', Description: 'Sin www. Vacio = solo la URL de CloudFront, sin indexar' }
+  CertificadoArn: { Type: String, Default: '', Description: 'Certificado ACM en us-east-1 para el dominio y su www' }
+
+Conditions:
+  ConDominio: !Not [!Equals [!Ref Dominio, '']]
+
+Rules:
+  DominioConCertificado:
+    RuleCondition: !Not [!Equals [!Ref Dominio, '']]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref CertificadoArn, '']]
+        AssertDescription: El dominio necesita CertificadoArn.
+
+Resources:
+  # ---------- Archivos de la pagina ----------
+  Sitio:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'void-arcade-${Entorno}-sitio-${AWS::AccountId}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: sitio }
+        - { Key: ManagedBy, Value: cloudformation }
+  SitioPolitica:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Sitio
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: SoloCloudFront
+            Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub '${Sitio.Arn}/*'
+            Condition: { StringEquals: { AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${Cdn}' } }
+          - Sid: SoloHttps
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Sitio.Arn, !Sub '${Sitio.Arn}/*']
+            Condition: { Bool: { aws:SecureTransport: 'false' } }
+
+  # ---------- API ----------
+  Rol:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'void-arcade-${Entorno}-api'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }]
+      Policies:
+        - PolicyName: !Sub 'void-arcade-${Entorno}-api'
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - { Effect: Allow, Action: [s3:GetObject, s3:PutObject], Resource: !Sub 'arn:aws:s3:::${BaseBucket}/pase.sqlite' }
+              # Sin esto S3 responde 403 (no 404) cuando la base todavia no existe.
+              - { Effect: Allow, Action: s3:ListBucket, Resource: !Sub 'arn:aws:s3:::${BaseBucket}' }
+              - { Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !GetAtt Registros.Arn }
+      Tags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: api }
+        - { Key: ManagedBy, Value: cloudformation }
+  Registros:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/void-arcade-${Entorno}-api'
+      RetentionInDays: 30
+      Tags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: api }
+        - { Key: ManagedBy, Value: cloudformation }
+  Funcion:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'void-arcade-${Entorno}-api'
+      Description: API del Pase VOID (Void Arcade)
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      Handler: infra/lambda.handler
+      MemorySize: 1024
+      Timeout: 20
+      Role: !GetAtt Rol.Arn
+      LoggingConfig: { LogGroup: !Ref Registros }
+      Code: { ZipFile: 'exports.handler = async () => ({ statusCode: 503 });' } # publicar.sh sube el codigo real
+      Environment:
+        Variables:
+          DB_BUCKET: !Ref BaseBucket
+          ORIGEN_SECRETO: !Ref OrigenSecreto
+          SETUP_KEY: !Ref SetupKey
+          PROGRAM_START: !Ref TemporadaInicio
+          PROGRAM_END: !Ref TemporadaFin
+      Tags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: api }
+        - { Key: ManagedBy, Value: cloudformation }
+  Api:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub 'void-arcade-${Entorno}-api'
+      ProtocolType: HTTP
+      Tags: { Project: void-arcade, Environment: !Ref Entorno, Component: api, ManagedBy: cloudformation }
+  Integracion:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties: { ApiId: !Ref Api, IntegrationType: AWS_PROXY, IntegrationUri: !GetAtt Funcion.Arn, PayloadFormatVersion: '2.0' }
+  RutaPublica:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: 'ANY /api/pase/{proxy+}', Target: !Sub 'integrations/${Integracion}' }
+  RutaResto:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: 'ANY /api/{proxy+}', Target: !Sub 'integrations/${Integracion}' }
+  Etapa: # sus etiquetas llegan por las del stack (--tags)
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: [RutaPublica, RutaResto]
+    Properties:
+      ApiId: !Ref Api
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings: { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 }
+      # Tope aparte para lo publico: un abuso aqui no frena el panel del equipo.
+      RouteSettings:
+        'ANY /api/pase/{proxy+}': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+  Permiso:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Funcion
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${Api}/*'
+
+  # ---------- CloudFront ----------
+  Acceso:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig: { Name: !Sub 'void-arcade-${Entorno}-sitio', OriginAccessControlOriginType: s3, SigningBehavior: always, SigningProtocol: sigv4 }
+  Rutas:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub 'void-arcade-${Entorno}-rutas'
+      AutoPublish: true
+      FunctionConfig: { Comment: Void Arcade - carpetas a index.html y redirecciones, Runtime: cloudfront-js-2.0 }
+      FunctionCode: !Sub |
+        // Mismas reglas que public/_redirects (infra/revisar.mjs comprueba que coincidan).
+        var DOMINIO = '${Dominio}';
+        var VIEJAS = {
+          '/docs/menu-completo.pdf': '/#menu',
+          '/docs/menu-comidas.pdf': '/#menu',
+          '/docs/menu-juegos.pdf': '/#tarifas'
+        };
+        var CARPETAS = ['/menu', '/simulador', '/fiestas', '/torneos', '/pase', '/staff'];
+        function ir(codigo, destino) {
+          return { statusCode: codigo, headers: { location: { value: destino } } };
+        }
+        function handler(event) {
+          var r = event.request, u = r.uri, q = r.rawQueryString();
+          q = q ? '?' + q : '';
+          if (VIEJAS[u]) return ir(302, VIEJAS[u]);
+          if (CARPETAS.indexOf(u) >= 0) u += '/';
+          // Con dominio propio, www y la URL de CloudFront llevan a la direccion oficial.
+          if (DOMINIO && r.headers.host.value !== DOMINIO) return ir(301, 'https://' + DOMINIO + u + q);
+          if (u !== r.uri) return ir(301, u + q);
+          if (u.charAt(u.length - 1) === '/') r.uri = u + 'index.html';
+          return r;
+        }
+      Tags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: cdn }
+        - { Key: ManagedBy, Value: cloudformation }
+  Ip:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: !Sub 'void-arcade-${Entorno}-ip'
+      AutoPublish: true
+      FunctionConfig: { Comment: Void Arcade - IP real del visitante para los limites de intentos, Runtime: cloudfront-js-2.0 }
+      FunctionCode: |
+        function handler(event) {
+          event.request.headers['x-ip-visitante'] = { value: event.viewer.ip };
+          return event.request;
+        }
+      Tags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: cdn }
+        - { Key: ManagedBy, Value: cloudformation }
+  # Las CSP de la pagina y de staff son las mismas de public/_headers (Cloudflare).
+  CabecerasSitio:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub 'void-arcade-${Entorno}-sitio'
+        SecurityHeadersConfig:
+          ContentTypeOptions: { Override: true }
+          FrameOptions: { FrameOption: SAMEORIGIN, Override: true }
+          ReferrerPolicy: { ReferrerPolicy: strict-origin-when-cross-origin, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, Override: true }
+          ContentSecurityPolicy:
+            Override: true
+            ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+        CustomHeadersConfig:
+          Items:
+            - { Header: Permissions-Policy, Value: 'geolocation=(), microphone=(), camera=()', Override: true }
+            # Sin dominio, la URL de CloudFront no debe salir en Google.
+            - !If [ConDominio, !Ref AWS::NoValue, { Header: X-Robots-Tag, Value: 'noindex, nofollow', Override: true }]
+  CabecerasStaff:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub 'void-arcade-${Entorno}-staff'
+        SecurityHeadersConfig:
+          ContentTypeOptions: { Override: true }
+          FrameOptions: { FrameOption: DENY, Override: true }
+          ReferrerPolicy: { ReferrerPolicy: strict-origin-when-cross-origin, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, Override: true }
+          ContentSecurityPolicy:
+            Override: true
+            ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        CustomHeadersConfig:
+          Items:
+            - { Header: X-Robots-Tag, Value: 'noindex, nofollow', Override: true }
+            - { Header: Cache-Control, Value: no-store, Override: true }
+            - { Header: Permissions-Policy, Value: 'geolocation=(), microphone=(), camera=()', Override: true }
+  # no-store, noindex y CORS los pone la API misma (api/http.js y lambda.mjs).
+  CabecerasApi:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub 'void-arcade-${Entorno}-api'
+        SecurityHeadersConfig:
+          ContentTypeOptions: { Override: true }
+          FrameOptions: { FrameOption: DENY, Override: true }
+          ReferrerPolicy: { ReferrerPolicy: no-referrer, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, Override: true }
+          ContentSecurityPolicy:
+            Override: true
+            ContentSecurityPolicy: "default-src 'none'; frame-ancestors 'none'"
+  Cdn:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub 'void-arcade-${Entorno}-cdn'
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_All # incluye los puntos de presencia de Suramerica
+        DefaultRootObject: index.html
+        Aliases: !If [ConDominio, [!Ref Dominio, !Sub 'www.${Dominio}'], !Ref AWS::NoValue]
+        ViewerCertificate: !If
+          - ConDominio
+          - { AcmCertificateArn: !Ref CertificadoArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+          - { CloudFrontDefaultCertificate: true }
+        Origins:
+          - Id: sitio
+            DomainName: !GetAtt Sitio.RegionalDomainName
+            OriginAccessControlId: !GetAtt Acceso.Id
+            S3OriginConfig: { OriginAccessIdentity: '' }
+          - Id: api
+            DomainName: !Sub '${Api}.execute-api.${AWS::Region}.amazonaws.com'
+            CustomOriginConfig: { OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2] }
+            OriginCustomHeaders: [{ HeaderName: x-origen-secreto, HeaderValue: !Ref OrigenSecreto }]
+        DefaultCacheBehavior:
+          TargetOriginId: sitio
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # CachingOptimized
+          ResponseHeadersPolicyId: !Ref CabecerasSitio
+          FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt Rutas.FunctionARN }]
+        CacheBehaviors:
+          - PathPattern: /api/*
+            TargetOriginId: api
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # CachingDisabled
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # AllViewerExceptHostHeader
+            ResponseHeadersPolicyId: !Ref CabecerasApi
+            FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt Ip.FunctionARN }]
+          - PathPattern: /staff*
+            TargetOriginId: sitio
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            # CachingOptimized: con CachingDisabled CloudFront no comprime. El HTML no lleva datos
+            # de clientes y CabecerasStaff le manda no-store al navegador.
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            ResponseHeadersPolicyId: !Ref CabecerasStaff
+            FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt Rutas.FunctionARN }]
+        CustomErrorResponses:
+          # S3 privado responde 403 cuando un archivo no existe.
+          - { ErrorCode: 403, ResponseCode: 404, ResponsePagePath: /404.html, ErrorCachingMinTTL: 60 }
+      Tags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: cdn }
+        - { Key: ManagedBy, Value: cloudformation }
+
+Outputs:
+  Url: { Value: !If [ConDominio, !Sub 'https://${Dominio}', !Sub 'https://${Cdn.DomainName}'] }
+  CdnDominio: { Value: !GetAtt Cdn.DomainName }
+  CdnId: { Value: !Ref Cdn }
+  SitioBucket: { Value: !Ref Sitio }
+  FuncionNombre: { Value: !Ref Funcion }

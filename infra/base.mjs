@@ -1,6 +1,6 @@
 // Base de datos del Pase VOID en AWS: un archivo SQLite guardado en S3.
 //
-// Cada petición: (1) trae el archivo si cambió, (2) corre la API de src/worker.js sin
+// Cada petición: (1) trae el archivo si cambió, (2) corre la API de api/worker.js sin
 // modificar, (3) si hubo escrituras, sube el archivo SOLO si nadie más lo cambió
 // (If-Match). Si otra caja escribió primero, descarta lo suyo y repite la petición
 // sobre los datos nuevos: así las reglas (máximo 2 sellos, etc.) se vuelven a validar.

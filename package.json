@@ -10,7 +10,9 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "npm run build && node infra/local.mjs",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "test:api": "export PORT=${PORT:-8790} INSTANCIAS=${INSTANCIAS:-1} SETUP_KEY=clave-smoke; DEV_NOW=2026-12-01 node infra/local.mjs & trap \"kill $!\" EXIT; curl -sf -o /dev/null --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:$PORT/api/pase/programa && node test/smoke.mjs http://127.0.0.1:$PORT",
+    "verificar": "npm run build && npm test && node infra/revisar.mjs && npm run test:api"
   },
   "devDependencies": {
     "astro": "7.4.13"

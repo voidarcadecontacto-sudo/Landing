@@ -1,6 +1,7 @@
-// Entrada de la API en AWS: API Gateway (HTTP API, payload 2.0) -> src/worker.js.
+// Entrada de la API en AWS: API Gateway (HTTP API, payload 2.0) -> api/worker.js.
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { timingSafeEqual } from 'node:crypto';
+import { join } from 'node:path';
 import { crearInstancia } from './base.mjs';
 
 const s3 = new S3Client({});
@@ -37,7 +38,7 @@ const almacen = {
 const atender = crearInstancia({
   almacen,
   archivo: '/tmp/pase.sqlite',
-  migraciones: new URL('../migrations', import.meta.url).pathname,
+  migraciones: join(import.meta.dirname, '../migrations'),
   env: { PROGRAM_START, PROGRAM_END, SETUP_KEY },
 });
 
@@ -72,12 +73,11 @@ export async function handler(evento) {
   // Solo CloudFront conoce el secreto: nadie puede saltárselo e inventar su IP.
   if (!secretoValido(evento.headers['x-origen-secreto'])) return respuesta(401, 'No autorizado.');
   const permiso = cors(evento);
-  if (evento.requestContext.http.method === 'OPTIONS') return { statusCode: 204, headers: permiso };
+  const { method } = evento.requestContext.http;
+  if (method === 'OPTIONS') return { statusCode: 204, headers: permiso };
   try {
     const headers = new Headers(evento.headers);
-    headers.set('cf-connecting-ip', evento.headers['x-ip-visitante'] || ''); // la pone la función de CloudFront
     if (evento.cookies?.length) headers.set('cookie', evento.cookies.join('; '));
-    const { method } = evento.requestContext.http;
     const conCuerpo = method !== 'GET' && method !== 'HEAD';
     const res = await atender(
       new Request(`https://pase.local${evento.rawPath}${evento.rawQueryString ? `?${evento.rawQueryString}` : ''}`, {

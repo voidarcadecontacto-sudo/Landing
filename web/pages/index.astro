@@ -1,5 +1,56 @@
 ---
+// Portada. Cada sección es un componente; los datos viven en web/data.
 import Base from '../layouts/Base.astro';
+import Iconos from '../components/Iconos.astro';
+import Nav from '../components/Nav.astro';
+import Hero from '../components/Hero.astro';
+import Ticker from '../components/Ticker.astro';
+import Temporada from '../components/Temporada.astro';
+import Nosotros from '../components/Nosotros.astro';
+import Tarifas from '../components/Tarifas.astro';
+import Menu from '../components/Menu.astro';
+import Galeria from '../components/Galeria.astro';
+import Clips from '../components/Clips.astro';
+import Torneos from '../components/Torneos.astro';
+import Fiestas from '../components/Fiestas.astro';
+import Reservas from '../components/Reservas.astro';
+import Preguntas from '../components/Preguntas.astro';
+import Ubicacion from '../components/Ubicacion.astro';
+import Pie from '../components/Pie.astro';
+import BotonWhatsApp from '../components/BotonWhatsApp.astro';
+import { rangoHorario } from '../data/negocio';
+import { paginas } from '../data/paginas';
+import { preguntas } from '../data/preguntas';
+import { nodoNegocio, nodoPreguntas, nodoSitio } from '../data/schema';
 ---
 
-<Base titulo="x" descripcion="x" ruta="/"><p>x</p></Base>
+<Base
+  titulo={paginas.inicio.titulo}
+  descripcion={paginas.inicio.descripcion}
+  ogDescripcion={`Consolas, PC gamer, simulador de carreras y comidas, snacks y bebidas. Entra, elige tu estación y juega por horas. Abierto todos los días de ${rangoHorario.replaceAll(':00', '')}`}
+  ruta="/"
+  schema={[nodoNegocio(), nodoSitio(), nodoPreguntas(preguntas.inicio)]}
+>
+  <link slot="head" rel="preload" href="/img/logo-256.webp" as="image" type="image/webp" />
+  <Iconos />
+  <Nav />
+  <Hero />
+  <Ticker />
+  <main id="contenido">
+    <Temporada />
+    <Nosotros />
+    <Tarifas />
+    <Menu><Fragment slot="pie">{' '}<a href="/menu/">Abre el menú en su propia página</a>.</Fragment></Menu>
+    <Galeria>
+      <Clips />
+      <Torneos />
+      <p class="note section__foot"><a href="/torneos/">Más sobre los torneos</a></p>
+    </Galeria>
+    <Fiestas><Fragment slot="pie">{' '}<a href="/fiestas/">Cómo se aparta una fiesta</a>.</Fragment></Fiestas>
+    <Reservas />
+    <Preguntas lista={preguntas.inicio} />
+    <Ubicacion />
+  </main>
+  <Pie />
+  <BotonWhatsApp flotante />
+</Base>

@@ -1,0 +1,56 @@
+---
+// "El lugar": fotos (data/galeria.json, la genera ./actualizar-galeria.sh). Lo que vaya
+// dentro de <Galeria>...</Galeria> sale debajo de las fotos (en la portada: Clips y Torneos).
+import Foto from './Foto.astro';
+import type { Nivel } from './niveles';
+import fotos from '../data/galeria.json';
+
+interface Props {
+  nivel?: Nivel;
+}
+const { nivel: H = 'h2' } = Astro.props;
+
+// Reparte n fotos en filas de 2 y 3 alternadas, sin dejar huecos.
+// 7 -> [2, 3, 2] · 6 -> [3, 3] · 5 -> [2, 3] · 4 -> [2, 2] · 1 -> [1]
+function filas(n: number): number[] {
+  if (n === 6) return [3, 3];
+  const resultado: number[] = [];
+  let siguiente = 2;
+  while (n > 0) {
+    if (n === 4) return [...resultado, 2, 2];
+    const fila = n <= 3 ? n : siguiente;
+    resultado.push(fila);
+    n -= fila;
+    siguiente = 5 - siguiente;
+  }
+  return resultado;
+}
+
+// Grilla de 6 columnas: cada foto ocupa 6, 3 o 2. En el celular es un carrusel y no aplica.
+const tamanos: Record<number, string> = {
+  6: '(min-width: 1240px) 1180px, (min-width: 760px) calc(100vw - 64px), 84vw',
+  3: '(min-width: 1240px) 584px, (min-width: 760px) 50vw, 84vw',
+  2: '(min-width: 1240px) 386px, (min-width: 760px) 33vw, 84vw',
+};
+const columnas = filas(fotos.length).flatMap((n) => Array<number>(n).fill(6 / n));
+---
+
+<section class="section" id="galeria" aria-labelledby="t-galeria">
+  <div class="wrap">
+    <div class="section__head">
+      <H class="title" id="t-galeria">El lugar</H>
+    </div>
+
+    <div class="gallery" tabindex="0" role="region" aria-label="Galería de fotos">
+      {
+        fotos.map((f, i) => (
+          <figure class={`gallery__item gallery__item--w${columnas[i]}`}>
+            <Foto base={`/img/fotos/${f.nombre}`} anchos={[400, 800]} sizes={tamanos[columnas[i]]} width={800} height={600} alt={f.descripcion} />
+          </figure>
+        ))
+      }
+    </div>
+
+    <slot />
+  </div>
+</section>

@@ -1,0 +1,89 @@
+---
+// /simulador/: precios, cómo apartarlo y lo demás que hay en la sala. Precios: data/tarifas.ts.
+import Pagina from '../../components/Pagina.astro';
+import Cabecera from '../../components/Cabecera.astro';
+import BotonWhatsApp from '../../components/BotonWhatsApp.astro';
+import Foto from '../../components/Foto.astro';
+import Pasos from '../../components/Pasos.astro';
+import Reservas from '../../components/Reservas.astro';
+import Clips from '../../components/Clips.astro';
+import { negocio, pesos } from '../../data/negocio';
+import { estaciones, precioHora } from '../../data/tarifas';
+import { paginas } from '../../data/paginas';
+import { preguntas } from '../../data/preguntas';
+import { nodoSimulador } from '../../data/schema';
+
+const { simulador, ...otras } = estaciones;
+const hora = precioHora(simulador);
+/** Lo que cuesta una hora si se paga por partes de `minutos`. */
+const porPartes = (t: { minutos: number; precio: number }) => (60 / t.minutos) * t.precio;
+const ahorro = Math.max(...simulador.tiempos.map(porPartes)) - hora;
+---
+
+<Pagina pagina={paginas.simulador} preguntas={preguntas.simulador} schema={[nodoSimulador(paginas.simulador.ruta)]}>
+  <Cabecera
+    nombre={paginas.simulador.nombre}
+    texto={`Siéntate al volante en la ${negocio.direccion.calle}. Puedes probarlo ${simulador.tiempos[0].minutos} minutos por ${pesos(simulador.tiempos[0].precio)} o quedarte una hora completa por ${pesos(hora)}.`}
+  >
+    <Fragment slot="titulo">Simulador de carreras en <span class="title__accent">{negocio.direccion.ciudad}</span></Fragment>
+    <a class="btn btn--primary" href="#reservas">Apartar el simulador</a>
+    <BotonWhatsApp variante="ghost" mensaje="¡Hola Void Arcade! Tengo una pregunta sobre el simulador de carreras.">Preguntar</BotonWhatsApp>
+    <Foto
+      slot="media"
+      prioridad
+      base="/img/sitio/tarifa-simulador"
+      anchos={[480, 960]}
+      sizes="(min-width: 1240px) 560px, (min-width: 900px) 46vw, calc(100vw - 32px)"
+      width={960}
+      height={720}
+      alt="Jugador al volante del simulador de carreras frente a la pantalla"
+    />
+  </Cabecera>
+
+  <section class="section section--deep" id="precios" aria-labelledby="t-precios">
+    <div class="wrap">
+      <div class="section__head">
+        <h2 class="title" id="t-precios">Cuánto cuesta</h2>
+        <p class="lead">Escoge el tiempo que quieras. La hora completa te sale {pesos(ahorro)} más barata que pagarla de a {simulador.tiempos[0].minutos} minutos.</p>
+      </div>
+      <ul class="times">
+        {
+          simulador.tiempos.map((t) => (
+            <li class:list={['card', t.minutos === 60 && 'card--accent']}>
+              <h3 class="times__name">{t.minutos === 60 ? '1 hora' : `${t.minutos} minutos`}</h3>
+              <p class="times__price">{pesos(t.precio)}</p>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="note section__foot">Precios en pesos colombianos. Pago en efectivo o transferencia.</p>
+    </div>
+  </section>
+
+  <Reservas seleccion="Simulador">
+    <Fragment slot="cabeza">
+      <h2 class="title" id="t-reservas">Cómo apartarlo</h2>
+      <Pasos
+        pasos={[
+          { titulo: 'Llena el formulario.', texto: 'Ya está marcado «Simulador»: pon tu nombre, la fecha, la hora y cuántos van.' },
+          { titulo: 'Envía el mensaje.', texto: 'Se abre WhatsApp con todo escrito.' },
+          { titulo: 'Espera nuestra respuesta.', texto: 'Con ella queda confirmada la reserva.' },
+        ]}
+      />
+    </Fragment>
+  </Reservas>
+
+  <section class="section section--deep" aria-labelledby="t-sala">
+    <div class="wrap">
+      <div class="section__head">
+        <h2 class="title" id="t-sala">Qué más hay en la sala</h2>
+        <p class="lead">Si vienes con amigos, también hay consolas y PC gamer por horas.</p>
+      </div>
+      <ul class="chips">
+        {Object.values(otras).map((e) => <li class="chip">{e.nombre}: {pesos(precioHora(e))} la hora</li>)}
+      </ul>
+      <Clips />
+      <p class="note section__foot"><a href="/#tarifas">Ver todas las tarifas</a></p>
+    </div>
+  </section>
+</Pagina>

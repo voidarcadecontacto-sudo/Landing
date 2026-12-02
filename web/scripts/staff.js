@@ -1,6 +1,6 @@
 /* ==========================================================================
    Void Arcade · Panel del equipo (/staff)
-   Habla con la API de src/worker.js (contrato en docs/pase-void.md).
+   Habla con la API de api/worker.js (contrato en docs/pase-void.md).
    Reglas de oro del panel:
      - Las reglas del Pase las aplica el servidor. Aquí solo se ayuda a no
        equivocarse (botones deshabilitados con su motivo) y se muestra el
@@ -125,6 +125,8 @@
     el.innerHTML = `<p>${esc(msg)}</p><button class="toast__x" type="button" aria-label="Cerrar aviso">×</button>`;
     const close = () => el.remove();
     $('.toast__x', el).addEventListener('click', close);
+    // Si algo ya salió bien, los errores anteriores solo estorban.
+    if (type === 'ok') $$('.toast--err', toastBox).forEach((t) => t.remove());
     toastBox.prepend(el);
     while (toastBox.children.length > 3) toastBox.lastChild.remove();
     setTimeout(close, ms || (type === 'err' ? 9000 : 4500));

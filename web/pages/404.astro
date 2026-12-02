@@ -1,0 +1,23 @@
+---
+import Base from '../layouts/Base.astro';
+import '../styles/error.css';
+import { whatsapp } from '../data/negocio';
+---
+
+<Base
+  titulo="Página no encontrada | Void Arcade"
+  descripcion="Esta página no existe. Vuelve al inicio de Void Arcade para ver tarifas, menú y horarios."
+  ruta="/404.html"
+  indexar={false}
+>
+  <main class="err">
+    <img class="err__logo" src="/img/logo-256.webp" alt="Void Arcade" width="88" height="88" />
+    <p class="err__code" aria-hidden="true">404</p>
+    <h1 class="title">Esta página <span class="title__accent">no existe</span></h1>
+    <p class="lead">Puede que el enlace esté viejo o mal escrito. Vuelve al inicio para ver tarifas, menú, horarios y reservas.</p>
+    <div class="err__actions">
+      <a class="btn btn--primary" href="/">Ir al inicio</a>
+      <a class="btn btn--ghost" href={whatsapp()} target="_blank" rel="noopener">Escríbenos por WhatsApp</a>
+    </div>
+  </main>
+</Base>

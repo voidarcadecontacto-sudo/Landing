@@ -1,0 +1,11 @@
+---
+// Icono del sprite (Iconos.astro). Siempre decorativo: el texto va al lado o en aria-label.
+interface Props {
+  nombre: string;
+  tam?: number;
+  class?: string;
+}
+const { nombre, tam = 18, class: clase } = Astro.props;
+---
+
+<svg class={clase} width={tam} height={tam} fill="currentColor" aria-hidden="true"><use href={`#i-${nombre}`}></use></svg>

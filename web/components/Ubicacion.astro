@@ -1,0 +1,36 @@
+---
+// Dirección y reseñas en Google Maps.
+import Icono from './Icono.astro';
+import type { Nivel } from './niveles';
+import { negocio } from '../data/negocio';
+
+interface Props {
+  nivel?: Nivel;
+}
+const { nivel: H = 'h2' } = Astro.props;
+const { calle, ciudad, departamento } = negocio.direccion;
+---
+
+<section class="section place" id="ubicacion" aria-labelledby="t-ubicacion">
+  <div class="wrap place__inner">
+    <div class="place__text">
+      <H class="title" id="t-ubicacion">Visítanos y califícanos</H>
+      <p class="lead">Tu reseña en Google Maps nos ayuda a que más gamers nos encuentren. Si la pasaste bien, déjanos 5 estrellas.</p>
+      <p class="place__stars" aria-hidden="true">{Array.from({ length: 5 }, () => <Icono nombre="star" tam={26} />)}</p>
+    </div>
+    <div class="place__card">
+      <p class="place__label">Dirección</p>
+      <address class="place__address">{calle}, {ciudad}, {departamento}</address>
+      <div class="place__actions">
+        <a class="btn btn--primary" href={negocio.mapa} target="_blank" rel="noopener">
+          <Icono nombre="star" />
+          Califícanos en Google Maps
+        </a>
+        <a class="btn btn--ghost" href={negocio.mapa} target="_blank" rel="noopener">
+          <Icono nombre="pin" />
+          Ver cómo llegar
+        </a>
+      </div>
+    </div>
+  </div>
+</section>

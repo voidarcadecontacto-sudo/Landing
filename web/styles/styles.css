@@ -12,7 +12,8 @@
           .visually-hidden .skip
      5. Navegación y pie (.nav .footer .social .wa-float)
      6. Secciones de la landing (.hero .tree .pcard .ticker .season .about
-        .rates .menu .gallery .events .packs .compare .booking .place)
+        .rates .menu .gallery .events .packs .compare .booking .place .faq)
+        y de las páginas interiores (.intro .crumbs .times .howto .more)
      7. Movimiento y preferencias del usuario
 
    Sistema de formas (una sola regla en todo el sitio):
@@ -156,6 +157,9 @@ a:hover { color: var(--c-accent-hot); }
 }
 .skip:focus { top: 8px; color: var(--c-on-accent); }
 
+/* Sprite de iconos: ocupa cero y no mueve nada */
+.sprite { position: absolute; }
+
 .visually-hidden {
   position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
@@ -202,7 +206,7 @@ a:hover { color: var(--c-accent-hot); }
 .btn--sm { min-height: 38px; padding: 8px 16px; font-size: var(--fs-sm); }
 .btn--lg { min-height: 56px; font-size: var(--fs-lg); }
 .btn--block { width: 100%; white-space: normal; text-align: center; }
-.btn[disabled], .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; transform: none; }
+.btn[disabled] { opacity: .5; cursor: not-allowed; transform: none; }
 
 /* Tarjeta */
 .card {
@@ -286,7 +290,7 @@ a:hover { color: var(--c-accent-hot); }
 
 /* Tarjeta de sellos del Pase VOID (landing y /pase).
    Estados de cada .stamp: vacío (por defecto), --horas, --comida (sello puesto),
-   --prize (casilla de premio: 3 y 5), --void (anulado). */
+   --prize (casilla de premio: 3 y 5). */
 .stamp-card {
   position: relative; overflow: hidden;
   background:
@@ -316,7 +320,6 @@ a:hover { color: var(--c-accent-hot); }
 .stamp--horas, .stamp--comida { border-style: solid; color: var(--c-on-accent); }
 .stamp--horas  { background: var(--c-accent); border-color: var(--c-accent); }
 .stamp--comida { background: var(--c-ink); border-color: var(--c-ink); }
-.stamp--void { opacity: .4; text-decoration: line-through; }
 
 /* Cuenta regresiva: dígitos en cajas */
 .countdown { display: grid; gap: 14px; justify-items: start; }
@@ -354,10 +357,10 @@ a:hover { color: var(--c-accent-hot); }
   font-family: var(--f-display); font-weight: 500; font-size: .9375rem;
   color: var(--c-ink-soft); text-decoration: none; white-space: nowrap;
 }
-.nav__links a:hover { color: var(--c-ink); background: var(--c-surface-2); }
+.nav__links a:hover, .nav__links a[aria-current] { color: var(--c-ink); background: var(--c-surface-2); }
 .nav__cta { flex: none; }
 
-/* Celular y tableta: la barra aparece al pasar los botones del inicio (js/landing.js).
+/* Celular y tableta: la barra aparece al pasar los botones del inicio (scripts/landing.js).
    Sin JavaScript no se muestra: el link tree del inicio y el pie cubren la navegación. */
 @media (max-width: 1079px) {
   .nav {
@@ -366,6 +369,8 @@ a:hover { color: var(--c-accent-hot); }
     transition: transform .3s var(--ease), visibility 0s linear .3s;
   }
   .nav.is-visible { transform: none; visibility: visible; transition: transform .3s var(--ease); }
+  /* Páginas sin link tree: la barra va siempre visible y no tapa el contenido */
+  .nav--fija { position: sticky; transform: none; visibility: visible; transition: none; }
   .nav__inner { gap: 12px; min-height: 56px; padding-right: 0; }
   .nav__brand span { display: none; }
   .nav__links {
@@ -406,11 +411,10 @@ a:hover { color: var(--c-accent-hot); }
   position: fixed; right: 16px; bottom: 16px; z-index: var(--z-float);
   display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%;
   background: var(--c-accent); color: var(--c-on-accent); box-shadow: var(--shadow-pop);
-  transition: transform .2s var(--ease), background-color .2s ease;
+  transition: opacity .2s ease, transform .2s var(--ease), background-color .2s ease;
 }
 .wa-float:hover { color: var(--c-on-accent); background: var(--c-accent-hot); transform: translateY(-2px); }
 .wa-float.is-hidden { opacity: 0; visibility: hidden; transform: translateY(16px); transition: opacity .2s ease, transform .2s var(--ease), visibility 0s linear .2s; }
-.wa-float { transition: opacity .2s ease, transform .2s var(--ease), background-color .2s ease; }
 
 /* --- 6. Secciones de la landing ------------------------------------------- */
 
@@ -653,7 +657,7 @@ a:hover { color: var(--c-accent-hot); }
   .dish__media { aspect-ratio: 1; }
 }
 
-/* 6.7 Galería (markup generado por herramientas/actualizar-galeria.py) */
+/* 6.7 Galería (fotos: data/galeria.json) */
 .gallery {
   display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory;
   margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); padding-bottom: 8px;
@@ -672,7 +676,7 @@ a:hover { color: var(--c-accent-hot); }
   .gallery__item--w6 img { aspect-ratio: 16 / 9; }
 }
 
-/* Clips de video (js/landing.js pone el <video> encima de la foto) */
+/* Clips de video (scripts/landing.js pone el <video> encima de la foto) */
 .clips {
   display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory;
   margin: 16px calc(var(--gutter) * -1) 0; padding-inline: var(--gutter); padding-bottom: 8px;
@@ -735,7 +739,7 @@ video.clip__media { position: absolute; inset: 0; height: 100%; }
 
 .party-extra { display: grid; gap: 16px; margin-top: clamp(40px, 6vw, 72px); }
 .quote { display: grid; gap: 16px; align-content: start; }
-.quote .btn { justify-self: start; }
+.quote .btn { justify-self: start; white-space: normal; text-align: center; }
 .quote__list { display: grid; gap: 8px; }
 .quote__list li { position: relative; padding-left: 22px; color: var(--c-ink-soft); }
 .quote__list li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 8px; height: 8px; border-radius: 2px; background: var(--c-accent); transform: rotate(45deg); }
@@ -773,8 +777,79 @@ video.clip__media { position: absolute; inset: 0; height: 100%; }
 .place__label { font-size: var(--fs-sm); color: var(--c-ink-mute); font-weight: 600; }
 .place__address { font-family: var(--f-display); font-weight: 800; font-size: clamp(1.75rem, 1.2rem + 2.4vw, 2.75rem); line-height: 1.05; letter-spacing: -.03em; }
 .place__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
-@media (max-width: 479px) { .place__actions .btn { width: 100%; } }
+@media (max-width: 479px) { .place__actions .btn { width: 100%; white-space: normal; text-align: center; } }
 @media (min-width: 900px) { .place__inner { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+
+/* 6.11 Preguntas frecuentes (portada y páginas interiores) */
+.faq { display: grid; gap: clamp(24px, 4vw, 64px); align-items: start; }
+.faq__item { display: grid; gap: 8px; padding-block: 20px; border-top: 1px solid var(--c-line); }
+.faq__item:last-child { border-bottom: 1px solid var(--c-line); }
+.faq__q { font-size: var(--fs-h4); line-height: 1.25; letter-spacing: -.01em; }
+.faq__a { max-width: 65ch; color: var(--c-ink-soft); }
+@media (min-width: 900px) {
+  .faq { grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); }
+  .faq .title { position: sticky; top: 104px; }
+}
+
+/* 6.12 Páginas interiores (/menu/ /simulador/ /fiestas/ /torneos/) */
+.intro {
+  padding-block: clamp(28px, 4vw, 56px) clamp(48px, 6vw, 88px);
+  background: radial-gradient(70% 70% at 30% 0%, rgba(185, 67, 31, .28), transparent 70%), var(--c-bg);
+}
+.intro__text { display: grid; gap: 18px; justify-items: start; min-width: 0; }
+.intro__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.intro__media { min-width: 0; }
+.intro__media > img {
+  width: 100%; aspect-ratio: 4 / 3; object-fit: cover;
+  border-radius: var(--r-lg); border: 8px solid var(--c-surface-2); box-shadow: var(--shadow-card);
+}
+/* Un solo clip: sin carrusel */
+.intro__media .clips { display: block; width: 100%; max-width: 400px; margin: 0 auto; padding: 0; overflow: visible; }
+.intro__grid { display: grid; gap: clamp(32px, 5vw, 64px); align-items: center; }
+@media (min-width: 900px) {
+  .intro__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+  .intro__media > img { transform: rotate(2.5deg); }
+}
+
+.crumbs ol { display: flex; flex-wrap: wrap; gap: 8px; font-size: var(--fs-sm); color: var(--c-ink-mute); }
+.crumbs li + li::before { content: "/"; margin-right: 8px; }
+.crumbs a { color: var(--c-ink-soft); }
+a.chip { text-decoration: none; transition: border-color .15s ease, color .15s ease; }
+a.chip:hover { color: var(--c-ink); border-color: var(--c-accent-line); }
+
+.chips + .clips { margin-top: 24px; }
+
+/* Tres tarjetas con un dato grande: tiempos del simulador, torneos por paquete */
+.times { display: grid; gap: 16px; }
+.times > li { display: grid; gap: 8px; align-content: start; }
+.times__name { font-size: var(--fs-lg); color: var(--c-ink-soft); letter-spacing: 0; }
+.times__price { font-family: var(--f-display); font-weight: 800; font-size: clamp(2.5rem, 2rem + 2vw, 3.5rem); line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.times__big { font-family: var(--f-display); font-weight: 800; font-size: var(--fs-h3); line-height: 1.1; letter-spacing: -.02em; color: var(--c-accent); }
+@media (min-width: 760px) { .times { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* Pasos numerados */
+.howto { display: grid; gap: 16px; max-width: 46rem; }
+.howto__item { display: flex; gap: 14px; align-items: flex-start; color: var(--c-ink-soft); }
+.howto__n {
+  flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+  border: 2px solid var(--c-accent); color: var(--c-accent);
+  font-family: var(--f-display); font-weight: 800;
+}
+.howto__item p { padding-top: 6px; }
+
+/* Enlaces a las demás páginas */
+.more { display: grid; gap: 12px; }
+.more__link {
+  display: grid; gap: 6px; align-content: start; height: 100%; padding: 20px 22px;
+  border-radius: var(--r-lg); background: var(--c-surface); border: 1px solid var(--c-line);
+  text-decoration: none; transition: border-color .2s ease, background-color .2s ease;
+}
+.more__link:hover { border-color: var(--c-accent-line); background: var(--c-surface-2); }
+.more__name { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-family: var(--f-display); font-weight: 700; font-size: var(--fs-lg); color: var(--c-ink); }
+.more__name svg { flex: none; color: var(--c-accent); }
+.more__text { color: var(--c-ink-mute); font-size: var(--fs-sm); }
+@media (min-width: 640px) { .more { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1000px) { .more { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 
 /* --- 7. Movimiento y preferencias ----------------------------------------- */
 @media (prefers-reduced-motion: no-preference) {

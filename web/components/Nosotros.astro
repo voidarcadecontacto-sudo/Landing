@@ -1,0 +1,41 @@
+---
+// ¿Qué es Void Arcade? + horarios.
+import Foto from './Foto.astro';
+import { bajo, type Nivel } from './niveles';
+import { horasDiarias, negocio, rangoHorario } from '../data/negocio';
+
+interface Props {
+  nivel?: Nivel;
+}
+const { nivel: H = 'h2' } = Astro.props;
+const Sub = bajo(H);
+---
+
+<section class="section about" id="nosotros" aria-labelledby="t-nosotros">
+  <div class="wrap about__grid">
+    <div class="about__text">
+      <H class="title" id="t-nosotros">¿Qué es Void Arcade?</H>
+      <p class="lead">Un cyber, sala de juegos y simulador de carreras en la {negocio.direccion.calle} de {negocio.direccion.ciudad}. Consolas, PC gamer, simulador de carreras y comidas, snacks y bebidas. Entra, elige tu estación y juega por horas.</p>
+      <p class="body-text">Hacemos torneos, armamos comunidad gamer y prestamos el local para fiestas privadas.</p>
+
+      <div class="hours" id="horarios">
+        <Sub class="hours__title">Abiertos todos los días</Sub>
+        <dl class="hours__list">
+          {
+            ['Lunes a viernes', 'Sábados', 'Domingos y festivos'].map((dia) => (
+              <div>
+                <dt>{dia}</dt>
+                <dd>{rangoHorario}</dd>
+              </div>
+            ))
+          }
+        </dl>
+        <p class="badge badge--ok">{horasDiarias} horas diarias de juego</p>
+        <p class="note">Sin reserva previa: llegas, pagas tus horas y juegas. Para grupos grandes o torneos, escríbenos antes por WhatsApp.</p>
+      </div>
+    </div>
+    <figure class="about__media">
+      <Foto base="/img/sitio/que-es" anchos={[640, 1200]} sizes="(min-width: 1240px) 560px, (min-width: 900px) 46vw, calc(100vw - 32px)" width={1200} height={900} alt="Clientes jugando en la zona de consolas de Void Arcade, con pantallas en la pared y luces moradas" />
+    </figure>
+  </div>
+</section>

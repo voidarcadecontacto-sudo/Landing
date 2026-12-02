@@ -1,0 +1,103 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Void Arcade (datos) - base del Pase VOID, grupo de recursos y alerta de gasto. NO BORRAR.
+
+# Se publica con infra/publicar.sh. Vive aparte de web.yaml para que borrar la
+# pagina nunca toque los datos. Textos sin tildes: la CLI los lee en ASCII.
+
+Parameters:
+  Entorno: { Type: String, AllowedValues: [prod, prueba] }
+  CorreoPresupuesto: { Type: String, Default: '', Description: 'Vacio = sin alerta de gasto' }
+
+Conditions:
+  ConPresupuesto: !Not [!Equals [!Ref CorreoPresupuesto, '']]
+
+Resources:
+  # Un archivo SQLite (pase.sqlite). Cada escritura deja la version anterior 30 dias.
+  # RetainExceptOnCreate: el bucket se conserva siempre, menos si falla su creacion (queda
+  # vacio y haria fallar el siguiente intento).
+  Base:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub 'void-arcade-${Entorno}-base-${AWS::AccountId}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          - { Id: historial, Status: Enabled, NoncurrentVersionExpiration: { NoncurrentDays: 30 } }
+      Tags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: datos }
+        - { Key: ManagedBy, Value: cloudformation }
+  BasePolitica:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref Base
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: SoloHttps
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Base.Arn, !Sub '${Base.Arn}/*']
+            Condition: { Bool: { aws:SecureTransport: 'false' } }
+
+  # Consola > Resource Groups: todo lo de Void Arcade de este entorno en una lista.
+  Grupo:
+    Type: AWS::ResourceGroups::Group
+    Properties:
+      Name: !Sub 'void-arcade-${Entorno}-recursos'
+      Description: !Sub 'Recursos de Void Arcade ${Entorno}' # AWS no admite parentesis ni tildes aqui
+      ResourceQuery:
+        Type: TAG_FILTERS_1_0
+        Query:
+          ResourceTypeFilters: ['AWS::AllSupported']
+          TagFilters:
+            - { Key: Project, Values: [void-arcade] }
+            - { Key: Environment, Values: [!Ref Entorno] }
+            - { Key: ManagedBy, Values: [cloudformation] }
+      Tags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: control }
+        - { Key: ManagedBy, Value: cloudformation }
+
+  # Solo cuenta lo de Void Arcade, pero exige activar a mano la etiqueta de costos
+  # Project en Billing (ver README). Suma todos los entornos: basta tenerla en prod.
+  Presupuesto:
+    Type: AWS::Budgets::Budget
+    Condition: ConPresupuesto
+    Properties:
+      Budget:
+        BudgetName: !Sub 'void-arcade-${Entorno}-presupuesto'
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: 5, Unit: USD }
+        CostFilters: { TagKeyValue: ['user:Project$void-arcade'] }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref CorreoPresupuesto }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref CorreoPresupuesto }]
+      ResourceTags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: control }
+        - { Key: ManagedBy, Value: cloudformation }
+
+Outputs:
+  BaseBucket: { Value: !Ref Base }

@@ -1,0 +1,100 @@
+---
+// Void Arcade Party. Paquetes: data/fiestas.ts. Con slot="cabeza" otra página cambia el título
+// (debe conservar id="t-fiestas"); con slot="pie" se agrega texto a la nota de la comparación.
+import BotonWhatsApp from './BotonWhatsApp.astro';
+import { bajo, type Nivel } from './niveles';
+import { datosCotizacion, mensajeFiesta, mensajeLan, paquetes, type Paquete } from '../data/fiestas';
+
+interface Props {
+  nivel?: Nivel;
+}
+const { nivel: H = 'h2' } = Astro.props;
+const Sub = bajo(H);
+
+const filas: [string, (p: Paquete) => string | undefined][] = [
+  ['Personas', (p) => `Hasta ${p.personas}`],
+  ['Duración', (p) => `${p.horas} horas`],
+  ['Uso privado', () => 'Sí'],
+  ['Torneo', (p) => p.torneo],
+  ['Challenge del simulador', () => 'Sí'],
+  ['Bebidas', (p) => p.bebidas],
+  ['Snacks', (p) => p.snacks],
+  ['Premios', (p) => p.premios],
+  ['Fotos y video', (p) => p.fotos],
+];
+---
+
+<section class="section section--deep" id="fiestas" aria-labelledby="t-fiestas">
+  <div class="wrap">
+    <div class="section__head">
+      <slot name="cabeza">
+        <H class="title" id="t-fiestas">Void Arcade <span class="title__accent">Party</span></H>
+        <p class="lead">Celebraciones con el local privado, torneos organizados, challenge del simulador, música, luces y un anfitrión VOID que dirige toda la fiesta de principio a fin.</p>
+      </slot>
+    </div>
+
+    <div class="packs">
+      {
+        paquetes.map((p) => (
+          <article class:list={['pack', p.destacado && 'pack--featured']}>
+            {p.destacado && <p class="badge badge--accent pack__tag">El más pedido</p>}
+            <Sub class="pack__name">Paquete {p.nombre}</Sub>
+            <p class="pack__size">Hasta {p.personas} personas</p>
+            <p class="pack__meta">{p.horas} horas · local privado</p>
+            <ul class="pack__list">{p.incluye.map((i) => <li>{i}</li>)}</ul>
+            <BotonWhatsApp
+              bloque
+              variante={p.destacado ? 'primary' : 'ghost'}
+              mensaje={`¡Hola Void Arcade! Quiero cotizar el Paquete ${p.nombre} (hasta ${p.personas} personas, ${p.horas} horas).`}
+            >
+              Cotizar {p.nombre}
+            </BotonWhatsApp>
+          </article>
+        ))
+      }
+    </div>
+
+    <div class="compare">
+      <Sub class="compare__title">Qué incluye cada uno <span>Comparación completa</span></Sub>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Comparación de paquetes de fiesta">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">Característica</th>
+              {paquetes.map((p) => <th scope="col" class={p.destacado ? 'is-best' : undefined}>{p.nombre}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {
+              filas.map(([titulo, valor]) => (
+                <tr>
+                  <th scope="row">{titulo}</th>
+                  {paquetes.map((p) => (valor(p) ? <td>{valor(p)}</td> : <td class="is-none">No incluye</td>))}
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Cada evento se cotiza según el grupo, las horas y lo que quieras incluir. Se aparta con un abono y el resto se paga el día del evento.<slot name="pie" /></p>
+    </div>
+
+    <div class="party-extra">
+      <article class="card quote">
+        <Sub class="card__title">¿Ninguno te encaja? Te cotizamos a la medida</Sub>
+        <p class="note">Estos son los planes predeterminados, pero armamos una cotización personalizada para que pagues solo por lo que de verdad necesitas. Cuéntanos:</p>
+        <ul class="quote__list">{datosCotizacion.map((d) => <li>{d}</li>)}</ul>
+        <p class="note">Normalmente los anfitriones traen la torta y la comida, pero también podemos gestionarlo y sumarlo a la cotización. Y si quieres conocer el lugar antes, pasa a visitarnos: coordinamos el día que te sirva.</p>
+        <BotonWhatsApp mensaje={mensajeFiesta}>Pedir cotización personalizada</BotonWhatsApp>
+      </article>
+
+      <article class="card lan">
+        <p class="badge">Bajo reserva</p>
+        <Sub class="lan__title">Party LAN nocturna</Sub>
+        <p class="note">Noches de LAN con el local para tu grupo, después de las 11:00 p.m. Se agenda con anticipación y aplica un recargo por horario nocturno.</p>
+        <p class="note">Escríbenos con el número de personas y las horas que quieren, y te pasamos el valor.</p>
+        <BotonWhatsApp variante="ghost" mensaje={mensajeLan}>Cotizar LAN nocturna</BotonWhatsApp>
+      </article>
+    </div>
+  </div>
+</section>

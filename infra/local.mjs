@@ -1,18 +1,22 @@
-// Servidor local de la versión AWS, sin AWS: la página + la API con varias "Lambdas"
-// que comparten una base en memoria con las mismas reglas de S3 (If-Match).
+// Servidor local de producción, sin AWS: la página ya construida (dist/) + la API con
+// varias "Lambdas" que comparten una base en memoria con las mismas reglas de S3 (If-Match).
+// Usa las redirecciones y las CSP de web.yaml, así lo que fallaría en CloudFront falla aquí.
 //
-//   node aws/local.mjs                          -> http://localhost:8788
-//   PORT=8790 DEV_NOW=2026-12-01 SETUP_KEY=clave-smoke node aws/local.mjs   (para test/smoke.mjs)
+//   npm run preview                             -> construye y abre http://localhost:8788
+//   PORT=8790 DEV_NOW=2026-12-01 SETUP_KEY=clave-smoke node infra/local.mjs   (para test/smoke.mjs)
 //
 // Guarda la base en .wrangler/aws-local.sqlite salvo que uses DEV_NOW (pruebas: solo memoria).
+// DIST=otra/carpeta sirve otra construcción.
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname, join, normalize, sep } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import temporada from '../config/temporada.json' with { type: 'json' };
 import { crearInstancia } from './base.mjs';
+import { crearRutas, cspDe } from './cloudfront.mjs';
 
-const RAIZ = new URL('..', import.meta.url).pathname.replace(/%20/g, ' ');
-const PUBLICO = join(RAIZ, 'public');
+const RAIZ = join(import.meta.dirname, '..');
+const SITIO = resolve(RAIZ, process.env.DIST || 'dist');
 const PUERTO = Number(process.env.PORT || 8788);
 const DISCO = process.env.DEV_NOW ? null : join(RAIZ, '.wrangler', 'aws-local.sqlite');
 const INSTANCIAS = Number(process.env.INSTANCIAS || 6);
@@ -42,8 +46,8 @@ if (!SETUP_KEY && existsSync(join(RAIZ, '.dev.vars'))) {
 const env = {
   SETUP_KEY,
   DEV_NOW: process.env.DEV_NOW,
-  PROGRAM_START: process.env.PROGRAM_START || '2026-12-03',
-  PROGRAM_END: process.env.PROGRAM_END || '2027-01-12',
+  PROGRAM_START: process.env.PROGRAM_START || temporada.inicio,
+  PROGRAM_END: process.env.PROGRAM_END || temporada.fin,
 };
 const carpeta = mkdtempSync(join(tmpdir(), 'void-pase-'));
 const libres = Array.from({ length: INSTANCIAS }, (_, i) =>
@@ -57,11 +61,15 @@ async function atender(req) {
   }
 }
 
-const TIPOS = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.xml': 'application/xml', '.txt': 'text/plain', '.webmanifest': 'application/manifest+json' };
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+
+const rutas = crearRutas();
 
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${PUERTO}`);
+    res.setHeader('content-security-policy', cspDe(url.pathname));
+    res.setHeader('x-content-type-options', 'nosniff');
     if (url.pathname.startsWith('/api/')) {
       const trozos = [];
       for await (const t of req) trozos.push(t);
@@ -72,12 +80,11 @@ createServer(async (req, res) => {
       res.writeHead(r.status, { ...Object.fromEntries([...r.headers].filter(([k]) => k !== 'set-cookie')), 'set-cookie': r.headers.getSetCookie() });
       return res.end(await r.text());
     }
-    if (/^\/docs\/menu-.*\.pdf$/.test(url.pathname)) { res.writeHead(302, { location: '/#menu' }); return res.end(); }
-    let f = normalize(join(PUBLICO, decodeURIComponent(url.pathname)));
-    if (f !== PUBLICO && !f.startsWith(PUBLICO + sep)) { res.writeHead(404); return res.end(); }
-    if (existsSync(f) && statSync(f).isDirectory()) f = join(f, 'index.html');
-    const esta = existsSync(f);
-    if (!esta) f = join(PUBLICO, '404.html');
+    const { estado, redirige, archivo } = rutas(url, req.headers.host);
+    if (redirige) { res.writeHead(estado, { location: redirige }); return res.end(); }
+    let f = normalize(join(SITIO, decodeURIComponent(archivo)));
+    const esta = f.startsWith(SITIO + sep) && existsSync(f) && statSync(f).isFile();
+    if (!esta) f = join(SITIO, '404.html');
     res.writeHead(esta ? 200 : 404, { 'content-type': TIPOS[extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' });
     res.end(readFileSync(f));
   } catch (err) {
@@ -85,4 +92,7 @@ createServer(async (req, res) => {
     if (!res.headersSent) res.writeHead(500);
     res.end();
   }
-}).listen(PUERTO, () => console.log(`Void Arcade (versión AWS, local): http://localhost:${PUERTO}`));
+}).listen(PUERTO, () => {
+  if (!existsSync(SITIO)) console.warn(`Falta ${SITIO}: corre antes npm run build.`);
+  console.log(`Void Arcade (local): http://localhost:${PUERTO}`);
+});

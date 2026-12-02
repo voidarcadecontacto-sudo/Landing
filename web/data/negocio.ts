@@ -42,3 +42,18 @@ export function fechaLarga(iso: string, conAnio = true): string {
 
 /** 12000 -> "$12.000" */
 export const pesos = (n: number): string => `$${String(n).replace(/\B(?=(\d{3})+$)/g, '.')}`;
+
+/** "21:00" -> "9:00 p.m." */
+const hora12 = (h: string): string => {
+  const [hh, mm] = h.split(':').map(Number);
+  return `${hh % 12 || 12}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'a.m.' : 'p.m.'}`;
+};
+
+/** "10:00 a.m. a 9:00 p.m." (sale de negocio.horario). */
+export const rangoHorario = `${hora12(negocio.horario.abre)} a ${hora12(negocio.horario.cierra)}`;
+
+/** Horas de atención al día. */
+export const horasDiarias = parseInt(negocio.horario.cierra) - parseInt(negocio.horario.abre);
+
+/** "tarifas" -> "#tarifas" en el inicio, "/#tarifas" en las demás páginas. Uso: ancla('tarifas', Astro.url.pathname) */
+export const ancla = (id: string, ruta: string): string => (ruta === '/' ? `#${id}` : `/#${id}`);

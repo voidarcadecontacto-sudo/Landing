@@ -1,0 +1,67 @@
+---
+// Enlace de salto y barra de navegación. La página debe tener <main id="contenido">.
+// En la portada, en el celular, la barra aparece al pasar los botones del inicio
+// (scripts/landing.js). En las demás páginas está siempre visible (nav--fija).
+// Carga scripts/landing.js, que también mueve la cuenta regresiva y los clips: como toda
+// página lleva <Nav />, así sale un solo archivo y las secciones no tienen que pedirlo.
+import { negocio } from '../data/negocio';
+
+interface Enlace {
+  texto: string;
+  href: string;
+}
+interface Props {
+  /** Enlaces propios de la página (los usa /pase/). */
+  enlaces?: Enlace[];
+  /** Botón de la derecha. */
+  boton?: Enlace & { variante: 'primary' | 'ghost' };
+  /** Destino del enlace de salto. */
+  salto?: Enlace;
+}
+
+const ruta = Astro.url.pathname;
+const inicio = ruta === '/';
+
+const portada: Enlace[] = [
+  { texto: 'Temporada', href: '#temporada' },
+  { texto: 'Tarifas', href: '#tarifas' },
+  { texto: 'Menú', href: '#menu' },
+  { texto: 'Horarios', href: '#horarios' },
+  { texto: 'Fotos', href: '#galeria' },
+  { texto: 'Fiestas', href: '#fiestas' },
+  { texto: 'Reservas', href: '#reservas' },
+  { texto: 'Ubicación', href: '#ubicacion' },
+];
+const interiores: Enlace[] = [
+  { texto: 'Tarifas', href: '/#tarifas' },
+  { texto: 'Menú', href: '/menu/' },
+  { texto: 'Simulador', href: '/simulador/' },
+  { texto: 'Fiestas', href: '/fiestas/' },
+  { texto: 'Torneos', href: '/torneos/' },
+  { texto: 'Reservas', href: '/#reservas' },
+  { texto: 'Ubicación', href: '/#ubicacion' },
+];
+
+const {
+  enlaces = inicio ? portada : interiores,
+  boton = { texto: 'Pase VOID', href: '/pase/', variante: 'primary' },
+  salto = { texto: 'Saltar al contenido', href: '#contenido' },
+} = Astro.props;
+---
+
+<a class="skip" href={salto.href}>{salto.texto}</a>
+
+<nav class:list={['nav', !inicio && 'nav--fija']} id="nav" aria-label="Navegación principal">
+  <div class="nav__inner wrap">
+    <a class="nav__brand" href={inicio ? '#top' : '/'} aria-label={`${negocio.nombre}, ir al inicio`}>
+      <img src="/img/logo-96.webp" alt="" width="32" height="32" />
+      <span>{negocio.nombre}</span>
+    </a>
+    <div class="nav__links">
+      {enlaces.map((e) => <a href={e.href} aria-current={e.href === ruta ? 'page' : undefined}>{e.texto}</a>)}
+    </div>
+    <a class={`btn btn--${boton.variante} btn--sm nav__cta`} href={boton.href}>{boton.texto}</a>
+  </div>
+</nav>
+
+<script src="../scripts/landing.js"></script>

@@ -13,6 +13,9 @@
      8. Movimiento
    ========================================================================== */
 
+/* Hoja de iconos (<symbol>): solo se usa con <use>, no ocupa espacio. */
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
 /* --- 1. Navegación ---------------------------------------------------------
    En la landing la barra aparece al pasar el link tree. Aquí no hay link tree,
    así que en celular queda fija arriba desde el principio. */
@@ -141,6 +144,12 @@
   transform: rotate(var(--rot, 0deg));
   box-shadow: inset 0 0 0 3px rgba(26, 14, 8, .28), inset 0 0 0 5px rgba(255, 255, 255, .12);
 }
+/* Giro y turno de la animación de cada casilla (aquí y no en style="" por la CSP) */
+.slot:nth-child(1) .stamp { --rot: -8deg; --i: 0; }
+.slot:nth-child(2) .stamp { --rot: 6deg; --i: 1; }
+.slot:nth-child(3) .stamp { --rot: -3deg; --i: 2; }
+.slot:nth-child(4) .stamp { --rot: 9deg; --i: 3; }
+.slot:nth-child(5) .stamp { --rot: -5deg; --i: 4; }
 /* Casilla de premio: aro naranja visible, esté vacía o sellada */
 .slot--prize .stamp { box-shadow: 0 0 0 3px var(--c-bg-deep), 0 0 0 5px var(--c-accent); }
 .slot--prize .stamp--horas, .slot--prize .stamp--comida {

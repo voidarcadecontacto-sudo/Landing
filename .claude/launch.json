@@ -2,25 +2,16 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "void-local",
-      "runtimeExecutable": "npx",
-      "runtimeArgs": [
-        "wrangler",
-        "dev",
-        "--port",
-        "8787",
-        "--var",
-        "PROGRAM_START:2026-11-01"
-      ],
-      "port": 8787
+      "name": "void-completo",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "preview"],
+      "port": 8788
     },
     {
-      "name": "void-aws-local",
-      "runtimeExecutable": "node",
-      "runtimeArgs": [
-        "aws/local.mjs"
-      ],
-      "port": 8788
+      "name": "void-astro-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 4321
     }
   ]
 }

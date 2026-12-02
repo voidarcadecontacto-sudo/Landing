@@ -6,10 +6,10 @@
 (function () {
   'use strict';
 
-  var TELEFONO = '573103420856';   // <- si cambia el número, cámbialo aquí y en index.html
-
   var form = document.getElementById('form-reserva');
   if (!form) return;
+
+  var telefono = form.dataset.telefono;   // sale de data/negocio.ts
 
   var fecha = form.elements.fecha;
 
@@ -48,7 +48,7 @@
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
-    var url = 'https://wa.me/' + TELEFONO + '?text=' + encodeURIComponent(mensaje());
+    var url = 'https://wa.me/' + telefono + '?text=' + encodeURIComponent(mensaje());
 
     /* En móvil el deep link abre la app de WhatsApp; en escritorio, WhatsApp Web.
        Si el navegador bloquea la ventana nueva, navegamos en la misma pestaña.

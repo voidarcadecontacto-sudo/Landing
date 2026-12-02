@@ -1,0 +1,59 @@
+---
+// /fiestas/: paquetes, comparación, abono y cotización. Paquetes: data/fiestas.ts.
+import Pagina from '../../components/Pagina.astro';
+import Cabecera from '../../components/Cabecera.astro';
+import BotonWhatsApp from '../../components/BotonWhatsApp.astro';
+import Foto from '../../components/Foto.astro';
+import Fiestas from '../../components/Fiestas.astro';
+import Pasos from '../../components/Pasos.astro';
+import { negocio } from '../../data/negocio';
+import { mensajeFiesta } from '../../data/fiestas';
+import { grupos, paginas } from '../../data/paginas';
+import { preguntas } from '../../data/preguntas';
+import { catalogoFiestas, nodoServicio } from '../../data/schema';
+
+const { ruta, nombre } = paginas.fiestas;
+const servicio = nodoServicio(ruta, 'Void Arcade Party', 'Fiestas y eventos privados', { hasOfferCatalog: catalogoFiestas() });
+---
+
+<Pagina pagina={paginas.fiestas} preguntas={preguntas.fiestas} schema={[servicio]}>
+  <Cabecera
+    nombre={nombre}
+    texto={`Cierra el local para tu grupo en ${negocio.direccion.ciudad}. Hay paquetes para hasta ${grupos} personas, con torneo, challenge del simulador y un anfitrión VOID que dirige la fiesta.`}
+  >
+    <Fragment slot="titulo">Fiestas y eventos <span class="title__accent">privados</span></Fragment>
+    <BotonWhatsApp mensaje={mensajeFiesta}>Pedir cotización</BotonWhatsApp>
+    <a class="btn btn--ghost" href="#fiestas">Ver los paquetes</a>
+    <Foto
+      slot="media"
+      prioridad
+      base="/img/fotos/evento-lleno"
+      anchos={[600, 1200]}
+      sizes="(min-width: 1240px) 560px, (min-width: 900px) 46vw, calc(100vw - 32px)"
+      width={1200}
+      height={675}
+      alt="Sala de Void Arcade llena de asistentes durante un torneo"
+    />
+  </Cabecera>
+
+  <Fiestas>
+    <Fragment slot="cabeza">
+      <h2 class="title" id="t-fiestas">Escoge tu <span class="title__accent">paquete</span></h2>
+      <p class="lead">Los tres traen local privado, torneo, challenge del simulador, fotos y premios. Cambian las horas, el número de personas, las bebidas, los snacks y el video.</p>
+    </Fragment>
+  </Fiestas>
+
+  <section class="section" aria-labelledby="t-apartar">
+    <div class="wrap">
+      <div class="section__head"><h2 class="title" id="t-apartar">Cómo se aparta la fecha</h2></div>
+      <Pasos
+        pasos={[
+          { titulo: 'Escríbenos por WhatsApp.', texto: 'Dinos el paquete que te gusta, la fecha, la hora y cuántas personas van.' },
+          { titulo: 'Te pasamos el valor.', texto: 'Depende del grupo, las horas y lo que quieras incluir.' },
+          { titulo: 'Das un abono.', texto: 'Con eso queda apartado tu evento.' },
+          { titulo: 'Pagas el resto el día del evento.', texto: 'En efectivo o por transferencia.' },
+        ]}
+      />
+    </div>
+  </section>
+</Pagina>

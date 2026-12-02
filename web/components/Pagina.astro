@@ -1,0 +1,56 @@
+---
+// Armazón de las páginas interiores: cabecera SEO, navegación, contenido, preguntas
+// frecuentes, enlaces a las demás páginas y pie.
+import Base from '../layouts/Base.astro';
+import Iconos from './Iconos.astro';
+import Icono from './Icono.astro';
+import Nav from './Nav.astro';
+import Preguntas from './Preguntas.astro';
+import Pie from './Pie.astro';
+import BotonWhatsApp from './BotonWhatsApp.astro';
+import { paginas, type Pagina } from '../data/paginas';
+import type { Pregunta } from '../data/preguntas';
+import { nodoNegocio, nodoPagina, nodoSitio } from '../data/schema';
+
+interface Props {
+  pagina: Pagina;
+  preguntas: Pregunta[];
+  /** Nodos de schema.org propios de la página. */
+  schema?: Record<string, unknown>[];
+}
+const { pagina, preguntas, schema = [] } = Astro.props;
+const otras = Object.values(paginas).filter((p) => p.ruta !== pagina.ruta);
+---
+
+<Base
+  titulo={pagina.titulo}
+  descripcion={pagina.descripcion}
+  ruta={pagina.ruta}
+  schema={[nodoPagina(pagina), nodoNegocio([]), nodoSitio(), ...schema]}
+>
+  <Iconos />
+  <Nav />
+  <main id="contenido">
+    <slot />
+    <Preguntas lista={preguntas} />
+    <section class="section section--deep" aria-labelledby="t-mas">
+      <div class="wrap">
+        <div class="section__head"><h2 class="title" id="t-mas">Sigue por aquí</h2></div>
+        <ul class="more">
+          {
+            otras.map((p) => (
+              <li>
+                <a class="more__link" href={p.ruta}>
+                  <span class="more__name">{p.nombre}<Icono nombre="arrow" /></span>
+                  <span class="more__text">{p.resumen}</span>
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </section>
+  </main>
+  <Pie />
+  <BotonWhatsApp flotante />
+</Base>

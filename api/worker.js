@@ -1,6 +1,5 @@
-// Worker de Void Arcade: sirve la landing estática (public/) y la API del Pase VOID.
-// Solo /api/* pasa por aquí (assets.run_worker_first en wrangler.jsonc); el resto lo
-// sirve Cloudflare directo desde public/.
+// API del Pase VOID: recibe una Request y devuelve una Response. No sabe de AWS:
+// la corre infra/base.mjs (Lambda en producción, infra/local.mjs en tu computador).
 
 import {
   cerrarSesion,
@@ -60,8 +59,7 @@ const VENTANA_CAMBIOS_PIN_MS = 15 * 60 * 1000;
 // ── Contexto por petición ──────────────────────────────────────────────────
 
 function programa(env) {
-  const inicio = env.PROGRAM_START || '2026-12-03';
-  const fin = env.PROGRAM_END || '2027-01-12';
+  const { PROGRAM_START: inicio, PROGRAM_END: fin } = env; // de config/temporada.json
   if (!esFechaValida(inicio) || !esFechaValida(fin)) {
     throw new HttpError(500, 'Las fechas de la temporada (PROGRAM_START / PROGRAM_END) están mal configuradas.');
   }
@@ -69,7 +67,7 @@ function programa(env) {
 }
 
 function crearContexto(request, env, params) {
-  if (!env.DB) throw new HttpError(500, 'La base de datos del Pase VOID no está conectada (binding DB).');
+  if (!env.DB) throw new HttpError(500, 'La base de datos del Pase VOID no está conectada.');
   const ahora = resolverAhora(env.DEV_NOW, request.headers.get('x-dev-now'));
   if (!ahora) throw new HttpError(400, 'DEV_NOW o X-Dev-Now no es una fecha válida (usa ISO, p. ej. 2026-12-05T15:00).');
   const { inicio, fin } = programa(env);
@@ -592,7 +590,7 @@ function validarEmpleado(body, { role } = {}) {
 /**
  * El ingreso es solo con PIN, así que dos personas no pueden compartirlo. Como el 409
  * revela que un PIN existe, cada admin tiene un cupo de cambios de PIN por ventana y
- * cada choque queda en el registro del Worker.
+ * cada choque queda en el registro de la API.
  */
 async function verificarPinLibre(ctx, pin, excluirId = null) {
   if (!(await consumirCupo(ctx.db, `pin:${ctx.staff.id}`, CAMBIOS_PIN_POR_VENTANA, VENTANA_CAMBIOS_PIN_MS))) {
@@ -701,8 +699,6 @@ async function manejarApi(request, env) {
 
 export default {
   async fetch(request, env) {
-    const { pathname } = new URL(request.url);
-    if (!pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
       return await manejarApi(request, env);
     } catch (err) {

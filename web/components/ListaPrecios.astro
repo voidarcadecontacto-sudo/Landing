@@ -1,0 +1,21 @@
+---
+// Lista de productos con su precio (menú).
+import { pesos } from '../data/negocio';
+import type { Producto } from '../data/menu';
+
+interface Props {
+  productos: Producto[];
+}
+const { productos } = Astro.props;
+---
+
+<ul class="menu-list">
+  {
+    productos.map((p) => (
+      <li>
+        <span class="menu-list__name">{p.nombre}</span>
+        <span class="menu-list__price">{pesos(p.precio)}</span>
+      </li>
+    ))
+  }
+</ul>

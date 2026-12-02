@@ -1,0 +1,59 @@
+---
+// Inicio: el "link tree" de Instagram. No cambies el orden ni los enlaces de `arbol`
+// sin el visto bueno del dueño: es la página a la que llega la gente desde Instagram.
+import Icono from './Icono.astro';
+import Carta from './Carta.astro';
+import { negocio, pesos, whatsapp } from '../data/negocio';
+import { estaciones, precioHora } from '../data/tarifas';
+
+const arbol: { texto: string; icono: string; href: string; clase?: string }[] = [
+  { texto: 'Escríbenos por WhatsApp', icono: 'wa', href: whatsapp(), clase: 'tree__item--wa' },
+  { texto: 'Pase VOID · consulta tus sellos', icono: 'ticket', href: '/pase/', clase: 'tree__item--pase' },
+  { texto: 'Tarifas de juego', icono: 'ctrl', href: '#tarifas' },
+  { texto: 'Menú de snacks y bebidas', icono: 'food', href: '#menu' },
+  { texto: 'Instagram', icono: 'ig', href: negocio.redes.instagram },
+  { texto: 'TikTok', icono: 'tt', href: negocio.redes.tiktok },
+  { texto: 'Facebook', icono: 'fb', href: negocio.redes.facebook },
+  { texto: 'Fiestas y eventos privados', icono: 'party', href: '#fiestas' },
+  { texto: 'Reservar o alquilar el local', icono: 'cal', href: '#reservas' },
+  { texto: 'Cómo llegar y calificarnos', icono: 'pin', href: '#ubicacion' },
+];
+
+const externo = (href: string) => (href.startsWith('http') ? { target: '_blank', rel: 'noopener' } : {});
+---
+
+<header class="hero" id="top">
+  <div class="hero__stage wrap">
+    <div class="hero__cards hero__cards--left" aria-hidden="true">
+      <Carta clase="a" foto="sala" nombre="Sala de consolas" dato="Xbox y Switch" />
+      <Carta clase="b" foto="mario" nombre="Mario Kart" dato={estaciones.switch2.nombre} />
+    </div>
+
+    <div class="hero__center">
+      <img class="hero__logo" src="/img/logo-256.webp" alt="Logo de Void Arcade" width="128" height="128" fetchpriority="high" />
+      <p class="hero__kicker">Cyber, sala de juegos y simulador en {negocio.direccion.ciudad}</p>
+      <h1 class="hero__title">Void <span>Arcade</span></h1>
+      <p class="hero__hours">
+        <Icono nombre="clock" tam={16} />
+        {negocio.horario.texto}
+      </p>
+
+      <nav class="tree" aria-label="Enlaces rápidos">
+        {
+          arbol.map((e) => (
+            <a class:list={['tree__item', e.clase]} href={e.href} {...externo(e.href)}>
+              <Icono nombre={e.icono} tam={22} class="tree__icon" />
+              <span class="tree__label">{e.texto}</span>
+              <Icono nombre="arrow" class="tree__arrow" />
+            </a>
+          ))
+        }
+      </nav>
+    </div>
+
+    <div class="hero__cards hero__cards--right" aria-hidden="true">
+      <Carta clase="c" foto="simulador" nombre="Simulador" dato={`${pesos(precioHora(estaciones.simulador))} la hora`} />
+      <Carta clase="d" foto="bubble" nombre="Bubble tea taro" dato="La especialidad" />
+    </div>
+  </div>
+</header>

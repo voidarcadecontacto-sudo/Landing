@@ -1,8 +1,8 @@
 # Pase VOID + Historia de Instagram — especificación técnica
 
 Fuente de las reglas: documento "Propuesta VOID ARCADE: Historia de Instagram + Pase VOID"
-(25 nov 2026). Este archivo es el contrato entre backend (`src/`), páginas (`public/pase/`,
-`public/staff/`) y pruebas. Si algo cambia, se cambia aquí primero.
+(25 nov 2026). Este archivo es el contrato entre la API (`api/`), las páginas (`web/pages/pase/`,
+`web/pages/staff/`) y las pruebas (`test/`). Si algo cambia, se cambia aquí primero.
 
 ## Decisiones del dueño
 
@@ -12,24 +12,27 @@ Fuente de las reglas: documento "Propuesta VOID ARCADE: Historia de Instagram + 
   (`@dav***` o `David R.`). Menores: `Jugador V-0012`. La consulta personal muestra el
   detalle completo del propio jugador.
 - Las **historias de Instagram también se registran** en el sistema.
-- La base D1 se crea después por el dueño: el repo queda listo con base **local** y
-  los comandos exactos en el README.
+- La API y la base viven en **AWS**, con gasto mínimo. Los recursos los crea el dueño con los pasos
+  de [`infra/README.md`](../infra/README.md); en el computador todo se prueba con una base local.
 
 ## Stack
 
-- Cloudflare Worker (mismo proyecto `landing`) + assets estáticos de `public/` + D1.
-- `wrangler.jsonc`: `main: "src/worker.js"`, `assets.binding: "ASSETS"`,
-  `assets.run_worker_first: ["/api/*"]`, `not_found_handling: "404-page"`,
-  `d1_databases: [{ binding: "DB", database_name: "void-pase", database_id: "<PENDIENTE>",
-  migrations_dir: "migrations" }]`.
-- JavaScript plano (ES modules), sin framework, sin bundler propio (wrangler empaqueta).
-- `package.json` solo con `wrangler` como devDependency y scripts `dev`, `db:local`, `test`.
+- **Página:** HTML estático que construye Astro desde `web/`. `/pase` y `/staff` son JavaScript plano
+  (`web/scripts/pase.js` y `staff.js`).
+- **API:** `api/` en JavaScript plano, sin dependencias. Recibe una `Request` y devuelve una
+  `Response`: `worker.js` (rutas), `reglas.js` (reglas puras), `db.js` (SQL), `auth.js` (PIN, sesiones y
+  límites), `http.js` (errores y JSON).
+- **Dónde corre:** CloudFront → API Gateway → una Lambda (`infra/lambda.mjs`).
+- **Base:** un archivo SQLite en un bucket privado de S3 (`infra/base.mjs`), con 30 días de versiones.
+  Cada escritura se sube solo si nadie cambió el archivo antes (`If-Match`).
+- **Local:** `npm run preview` (`infra/local.mjs`) sirve `dist/` y la API con varias "Lambdas" simuladas
+  y las mismas reglas de escritura.
 - Zona horaria del negocio: **America/Bogota (UTC−5, sin horario de verano)**. Toda
   "fecha de visita" es la fecha en Bogotá (`YYYY-MM-DD`).
-- Temporada: `PROGRAM_START=2026-12-03`, `PROGRAM_END=2027-01-12` (inclusive), como `vars`
-  en wrangler.jsonc para poder probar fuera de fecha.
-- Secreto `SETUP_KEY` (para crear el primer admin). En local va en `.dev.vars` (ignorado
-  por git; se deja `.dev.vars.example`).
+- Temporada: `config/temporada.json` (inclusive), única fuente para la página y la API. La Lambda la
+  recibe como `PROGRAM_START` y `PROGRAM_END`; en local esas variables sirven para probar otras fechas.
+- Secreto `SETUP_KEY` (para crear el primer admin). En local va en `.dev.vars` (ignorado por git; hay
+  `.dev.vars.example`). En AWS lo crea `infra/publicar.sh` en `infra/.secretos-<entorno>`.
 
 ## Reglas de negocio (las aplica el servidor, no la página)
 
@@ -77,7 +80,7 @@ Fuente de las reglas: documento "Propuesta VOID ARCADE: Historia de Instagram + 
    bono/tarjeta (`V-0012`), y la historia se asocia a ese jugador.
 8. En caja se pregunta si es su primera visita (casilla `first_visit`) → métrica de clientes nuevos.
 
-## Modelo de datos (D1 / SQLite) — `migrations/0001_init.sql`
+## Modelo de datos (SQLite): `migrations/0001_init.sql`
 
 ```
 staff(id INTEGER PK, name TEXT NOT NULL, initials TEXT NOT NULL, role TEXT CHECK(role IN ('admin','cajero')),
@@ -108,7 +111,7 @@ Estado de tarjeta derivado: `completada` si `completed_at`, `vencida` si hoy > `
 ### Concurrencia
 Dos cajas pueden registrar al mismo jugador a la vez (o un reintento de red repite la
 petición). Por eso las reglas no solo se validan en JavaScript: **la escritura misma las exige**
-con un `INSERT ... SELECT ... WHERE <reglas>` que D1 ejecuta de forma atómica, y el servidor
+con un `INSERT ... SELECT ... WHERE <reglas>` que SQLite ejecuta de forma atómica, y el servidor
 revisa cuántas filas entraron (`meta.changes`). Si no entró nada, vuelve a evaluar con datos
 frescos y responde 409 con el motivo.
 - Sellos: tarjeta activa, `sellos de hoy + count <= 2`, `total + count <= 5`, `horas + count <= 3`.
@@ -117,6 +120,9 @@ frescos y responde 409 con el motivo.
   historia ese día. El cierre de la tarjeta y la tarjeta nueva dependen de que el canje exista.
 - Historias: sin historia de la cuenta esa semana, sin canje del jugador ese día y, salvo `force`,
   sin premio en esa `station_key` en las últimas 4 horas.
+
+Además, la base se sube a S3 solo si nadie la cambió mientras tanto (`If-Match`). Si otra Lambda
+escribió primero, la petición se repite completa con los datos nuevos (`infra/base.mjs`).
 
 ## Seguridad
 
@@ -129,21 +135,21 @@ frescos y responde 409 con el motivo.
   se pausan los ingresos nuevos, las sesiones abiertas siguen). Un ingreso correcto libera los
   intentos de su red. `POST /api/staff/setup` usa el mismo bloqueo para la `setupKey`.
 - Cambios de PIN (crear empleado o resetear): máximo 10 cada 15 min por admin, y cada 409 de
-  "PIN repetido" queda en el registro del Worker (el 409 revela que el PIN existe).
-- Recomendado en Cloudflare (panel → Security → WAF → Rate limiting rules, el plan gratis incluye una):
-  `POST /api/staff/login` 10 por minuto por IP y `/api/pase/consulta` 20 por minuto por IP.
+  "PIN repetido" queda en el registro de la Lambda (el 409 revela que el PIN existe).
+- API Gateway limita toda la API a 20 peticiones por segundo, y `/api/pase/*` a 10 (`infra/web.yaml`).
 - Sesión: token aleatorio de 32 bytes en cookie `void_staff` `HttpOnly; Secure; SameSite=Strict;
   Path=/`, 12 horas. En BD solo se guarda su SHA-256.
 - Toda escritura del staff exige sesión válida y cabecera `Content-Type: application/json`
   (bloquea formularios cruzados). Rutas de admin exigen `role='admin'`.
 - Consultas SQL siempre con parámetros (`.bind()`), nunca concatenadas.
 - La consulta pública nunca devuelve teléfono ni Instagram completo. Tiene un límite de
-  **30 consultas por minuto por red** (429). El teléfono y el Instagram viajan en el cuerpo de un
-  POST, nunca en la URL.
+  **30 consultas por minuto por red** (429), contadas en la memoria de cada Lambda. El teléfono
+  y el Instagram viajan en el cuerpo de un POST, nunca en la URL.
 - `/staff` lleva `Content-Security-Policy` estricta (solo recursos propios, sin scripts ni estilos
   en línea, `frame-ancestors 'none'`).
-- `/staff` lleva `noindex`; `robots.txt` hace `Disallow: /staff`; `_headers` pone
-  `Cache-Control: no-store` en `/staff/*` y `/api/*`.
+- `/staff` lleva `noindex`, en la página y en la cabecera. El panel y la API van con
+  `Cache-Control: no-store`. Las cabeceras de la página están en `infra/web.yaml` (AWS) y
+  `public/_headers` (Cloudflare); las de la API, en `api/http.js`.
 
 ## API (JSON). Errores: `{ "error": "mensaje en español para mostrar tal cual" }` con 400/401/403/404/409/429.
 
@@ -188,10 +194,10 @@ frescos y responde 409 con el motivo.
 
 ## Páginas
 
-- `public/pase/index.html` — pública. Explica las dos dinámicas con las reglas en lenguaje
+- `web/pages/pase/index.astro` — pública. Explica las dos dinámicas con las reglas en lenguaje
   de cliente, buscador (teléfono / @instagram / código), tarjeta virtual de 5 sellos con los 2
   premios, ranking Top 10 y vencimiento. Mismo sistema visual de la landing.
-- `public/staff/index.html` — panel del equipo, pensado para el **celular o tablet de caja**:
+- `web/pages/staff/index.astro` — panel del equipo, pensado para el **celular o tablet de caja**:
   login por PIN (teclado numérico grande), buscar/crear jugador, poner sellos (botones grandes
   "2 horas pagadas" y "Comida ≥ $20.000"), canjear premios con confirmación, registrar historia,
   marcar hora gratis usada, anular sello, métricas de la semana, equipo (admin).

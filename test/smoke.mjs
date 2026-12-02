@@ -1,9 +1,8 @@
-// Prueba de integración del Pase VOID contra un `wrangler dev` ya corriendo.
+// Prueba de integración del Pase VOID contra un infra/local.mjs ya corriendo.
 //
-// Requisitos de la instancia (base local NUEVA, sin empleados):
-//   npx wrangler d1 migrations apply void-pase --local --persist-to .wrangler/state-smoke
-//   npx wrangler dev --port 8790 --persist-to .wrangler/state-smoke \
-//     --var DEV_NOW:2026-12-01 --var SETUP_KEY:clave-smoke
+// Requisitos de la instancia (con DEV_NOW la base queda solo en memoria, siempre nueva):
+//   INSTANCIAS=1 PORT=8790 DEV_NOW=2026-12-01 SETUP_KEY=clave-smoke node infra/local.mjs
+// Con INSTANCIAS=6 (varias Lambdas a la vez) corre esta prueba con LIMITE_POR_INSTANCIA=1.
 // DEV_NOW habilita la cabecera X-Dev-Now, que esta prueba usa para "viajar" entre días
 // (máximo 2 sellos por visita, semanas, vencimiento a 30 días) con una sola instancia.
 //
@@ -36,7 +35,7 @@ function lunesDe(fecha) {
 async function api(metodo, ruta, { body, cookie, dia, hora = '15:00', json = true, ip } = {}) {
   const headers = {};
   if (dia) headers['X-Dev-Now'] = `${dia}T${hora}`;
-  if (ip) headers['CF-Connecting-IP'] = ip;
+  if (ip) headers['X-Ip-Visitante'] = ip;
   if (cookie) headers.Cookie = cookie;
   if (body !== undefined || (json && metodo !== 'GET')) headers['Content-Type'] = 'application/json';
   if (!json) delete headers['Content-Type'];
@@ -75,7 +74,7 @@ async function main() {
   assert.equal(
     prog.today,
     D0,
-    'La instancia no acepta X-Dev-Now. Arráncala con --var DEV_NOW:<fecha> (ver cabecera de este archivo).',
+    'La instancia no acepta X-Dev-Now. Arráncala con DEV_NOW=<fecha> (ver cabecera de este archivo).',
   );
   assert.ok(prog.active, 'D0 debe estar dentro de la temporada');
   assert.ok(sumarDias(D0, 31) <= prog.end, 'La temporada debe durar al menos 33 días para probar el vencimiento');
@@ -554,7 +553,7 @@ async function main() {
 
   // ── Límites de uso ──
   rs = await paralelo(35, () => api('POST', '/api/pase/consulta', { ip: '10.9.9.9', body: { q: ana.player.code } }));
-  // En AWS este límite es por instancia de Lambda (aws/README.md): con varias a la vez no aplica exacto.
+  // En AWS este límite es por instancia de Lambda (infra/README.md): con varias a la vez no aplica exacto.
   if (!process.env.LIMITE_POR_INSTANCIA) {
     assert.ok(rs.some((r) => r.status === 429), 'la consulta pública tiene límite por red');
     assert.ok(rs.filter((r) => r.status === 200).length <= 30);

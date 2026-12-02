@@ -2,13 +2,13 @@
 // Los tiempos de sesión y de bloqueo usan el reloj real (nunca DEV_NOW).
 //
 // Bloqueo de PIN: cada intento se RESERVA antes de calcular el PBKDF2, con un solo
-// INSERT condicionado (atómico en D1). Así las peticiones en paralelo no pueden
+// INSERT condicionado (atómico en SQLite). Así las peticiones en paralelo no pueden
 // saltarse el límite. Límites: 5 intentos / 15 min por red (IPv4 completa, IPv6 /64)
 // y 30 intentos fallidos / 15 min entre todas las redes (frena la rotación de IPs).
 
 import { HttpError } from './http.js';
 
-const ITERACIONES = 100000; // máximo que admite Web Crypto en Workers
+const ITERACIONES = 100000; // no cambiar: los PIN guardados dependen de este número
 const BYTES_SAL = 16;
 export const COOKIE = 'void_staff';
 export const DURACION_SESION_S = 12 * 60 * 60; // 12 horas
@@ -109,11 +109,12 @@ export function redDeIp(ip) {
   return `${grupos.join(':')}::/64`;
 }
 
+/** La IP la pone CloudFront (función Ip de infra/web.yaml); en local no viene. */
 export function ipDe(request) {
-  return redDeIp(request.headers.get('cf-connecting-ip') || 'local');
+  return redDeIp(request.headers.get('x-ip-visitante'));
 }
 
-// ── Sesiones en D1 (solo se guarda el SHA-256 del token) ───────────────────
+// ── Sesiones (solo se guarda el SHA-256 del token) ───────────────────
 
 export async function crearSesion(db, staffId) {
   const token = tokenAleatorio();

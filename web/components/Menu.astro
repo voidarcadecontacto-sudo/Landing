@@ -1,0 +1,65 @@
+---
+// Menú. Productos y precios: data/menu.ts. Con slot="cabeza" otra página cambia el título
+// (debe conservar id="t-menu"); con slot="pie" se agrega texto a la nota final.
+import Foto from './Foto.astro';
+import ListaPrecios from './ListaPrecios.astro';
+import { bajo, type Nivel } from './niveles';
+import { pesos } from '../data/negocio';
+import { categorias, cocina, especialidad, toppings } from '../data/menu';
+
+interface Props {
+  nivel?: Nivel;
+}
+const { nivel: H = 'h2' } = Astro.props;
+const Sub = bajo(H);
+const Sub2 = bajo(H, 2);
+---
+
+<section class="section section--deep" id="menu" aria-labelledby="t-menu">
+  <div class="wrap">
+    <div class="section__head">
+      <slot name="cabeza">
+        <H class="title" id="t-menu">El menú</H>
+        <p class="lead">Bebidas, snacks y comida de la cocina para no soltar el control.</p>
+      </slot>
+    </div>
+
+    <div class="menu">
+      <div class="menu__feature">
+        <article class="dish dish--special">
+          <Foto class="dish__media" base="/img/sitio/menu-bubble" anchos={[400, 800]} sizes="(min-width: 1240px) 380px, (min-width: 900px) 32vw, calc(100vw - 32px)" width={800} height={1000} alt="Vaso de bubble tea de taro con crema y perlas de tapioca junto a un control de consola" />
+          <div class="dish__body">
+            <Sub class="dish__kicker">La especialidad de la casa</Sub>
+            <p class="dish__name">{especialidad.nombre}</p>
+            <p class="dish__price">{pesos(especialidad.precio)}</p>
+          </div>
+        </article>
+
+        <section class="menu-group menu-group--card" aria-labelledby={`m-${cocina.id}`}>
+          <Foto class="menu-group__media" base="/img/sitio/menu-ramen" anchos={[400, 800]} sizes="(min-width: 1240px) 380px, (min-width: 1000px) 32vw, calc(100vw - 32px)" width={800} height={600} alt="Mano sosteniendo un plato de ramen con huevo, maíz y algas frente a un gato de neón rosado" />
+          <Sub class="menu-group__title" id={`m-${cocina.id}`}>{cocina.titulo}</Sub>
+          <ListaPrecios productos={cocina.productos} />
+          <div class="ramen">
+            <Sub2 class="ramen__title">Arma tu ramen</Sub2>
+            <p class="note">Toppings a {pesos(toppings.precio)} cada uno. Las gyozas valen {pesos(toppings.precioGyozas)}.</p>
+            <ul class="chips">{toppings.lista.map((t) => <li class="chip">{t}</li>)}</ul>
+          </div>
+        </section>
+      </div>
+
+      <div class="menu__board">
+        {
+          categorias.map((c) => (
+            <section class="menu-group" aria-labelledby={`m-${c.id}`}>
+              <Sub class="menu-group__title" id={`m-${c.id}`}>{c.titulo}</Sub>
+              {c.soloAdultos && <p class="badge badge--warn">Solo mayores de 18 años.</p>}
+              <ListaPrecios productos={c.productos} />
+            </section>
+          ))
+        }
+      </div>
+    </div>
+
+    <p class="note section__foot">Pide en caja · Precios en pesos colombianos · Pago en efectivo o transferencia.<slot name="pie" /></p>
+  </div>
+</section>

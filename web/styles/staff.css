@@ -96,6 +96,8 @@ body.staff { min-height: 100vh; min-height: 100dvh; }
   font-size: 1.25rem; line-height: 1; cursor: pointer;
 }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } }
+/* En el celular van debajo de la barra superior, para no tapar "Salir". */
+@media (max-width: 767px) { .toasts { top: calc(69px + env(safe-area-inset-top)); } }
 
 /* --- Barra superior y pestañas ------------------------------------------- */
 .sbar {

@@ -1,0 +1,58 @@
+---
+// /torneos/: el último torneo y cómo enterarse del próximo. Datos: data/torneos.ts.
+// No lleva datos de "Event" para Google: solo se ponen cuando haya un torneo con fecha anunciada.
+import Pagina from '../../components/Pagina.astro';
+import Cabecera from '../../components/Cabecera.astro';
+import BotonWhatsApp from '../../components/BotonWhatsApp.astro';
+import Clips from '../../components/Clips.astro';
+import Icono from '../../components/Icono.astro';
+import Torneos from '../../components/Torneos.astro';
+import { negocio, pesos } from '../../data/negocio';
+import { paquetes } from '../../data/fiestas';
+import { torneos } from '../../data/torneos';
+import { paginas } from '../../data/paginas';
+import { preguntas } from '../../data/preguntas';
+
+const [ultimo] = torneos;
+const aviso = '¡Hola Void Arcade! Quiero que me avisen del próximo torneo.';
+---
+
+<Pagina pagina={paginas.torneos} preguntas={preguntas.torneos}>
+  <Cabecera
+    nombre={paginas.torneos.nombre}
+    texto={`Hacemos torneos en nuestra sala. El más reciente fue el ${ultimo.nombre} (${ultimo.fechas}), con inscripción de ${pesos(ultimo.inscripcion)}. Escríbenos y te avisamos del próximo.`}
+  >
+    <Fragment slot="titulo">Torneos de videojuegos en <span class="title__accent">{negocio.direccion.ciudad}</span></Fragment>
+    <BotonWhatsApp mensaje={aviso}>Avísenme del próximo</BotonWhatsApp>
+    <a class="btn btn--ghost" href={negocio.redes.instagram} target="_blank" rel="noopener"><Icono nombre="ig" />Ver Instagram</a>
+    <Clips slot="media" solo="torneo-consolas" prioridad />
+  </Cabecera>
+
+  <section class="section section--deep" aria-labelledby="t-torneos">
+    <div class="wrap">
+      <h2 class="title" id="t-torneos">Los que ya se jugaron</h2>
+      <Torneos />
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="t-privado">
+    <div class="wrap">
+      <div class="section__head">
+        <h2 class="title" id="t-privado">Arma uno con tu grupo</h2>
+        <p class="lead">Los paquetes de fiesta traen torneo, premios y el local solo para ustedes.</p>
+      </div>
+      <ul class="times">
+        {
+          paquetes.map((p) => (
+            <li class="card">
+              <h3 class="times__name">Paquete {p.nombre}</h3>
+              <p class="times__big">{p.torneo}</p>
+              <p class="note">Hasta {p.personas} personas · {p.horas} horas · premio: {p.premios.toLowerCase()}</p>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="section__foot"><a href={paginas.fiestas.ruta}>Comparar los paquetes y cotizar</a></p>
+    </div>
+  </section>
+</Pagina>

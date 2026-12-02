@@ -1,5 +1,5 @@
 // Reglas del Pase VOID y de la Historia de Instagram (ver docs/pase-void.md).
-// Todo aquí es lógica pura: sin D1, sin red, sin reloj implícito.
+// Todo aquí es lógica pura: sin base de datos, sin red, sin reloj implícito.
 // Se prueba con `npm test` (test/reglas.test.js).
 
 // ── Constantes del programa ────────────────────────────────────────────────
@@ -322,7 +322,7 @@ export function textoFaltante({ estado, total, horas, comida, prize3, prize5, ex
 
 /**
  * Vista completa de una tarjeta (staff y público).
- * `sellosTarjeta` y `canjesTarjeta` son las filas de D1 de esa tarjeta.
+ * `sellosTarjeta` y `canjesTarjeta` son las filas de esa tarjeta.
  */
 export function vistaTarjeta(tarjeta, sellosTarjeta, canjesTarjeta, hoy, finTemporada = null) {
   const estado = estadoTarjeta(tarjeta, hoy, finTemporada);

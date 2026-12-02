@@ -1,4 +1,4 @@
-// Consultas a D1. Siempre con parámetros (.bind), nunca SQL concatenado con datos.
+// Consultas a la base (SQLite). Siempre con parámetros (.bind), nunca SQL concatenado con datos.
 
 import {
   aliasPublico,
@@ -235,7 +235,7 @@ export async function sellosHoy(db, playerId, hoy) {
 /**
  * Inserta `count` sellos (1 o 2) SOLO si siguen valiendo las reglas 2, 3 y 6:
  * la tarjeta sigue activa, el jugador no pasa de 2 sellos hoy, la tarjeta no pasa
- * de 5 ni de 3 de horas. Las condiciones van dentro del mismo INSERT, que D1 ejecuta
+ * de 5 ni de 3 de horas. Las condiciones van dentro del mismo INSERT, que SQLite ejecuta
  * de forma atómica: dos cajas a la vez no pueden pasarse del límite.
  * Devuelve cuántos sellos insertó (0 o `count`).
  */
@@ -347,7 +347,7 @@ export async function hayHistoriaEstacion(db, station, desdeIso) {
 /**
  * Registra la historia SOLO si siguen valiendo las reglas 3, 4 y 6: la cuenta no tiene
  * historia esta semana, el jugador no canjeó premio del Pase hoy y, salvo `force`, la
- * estación no tuvo premio desde `desdeIso`. Todo en el mismo INSERT (atómico en D1).
+ * estación no tuvo premio desde `desdeIso`. Todo en el mismo INSERT (atómico).
  * Devuelve el id, o null si alguna regla dejó de cumplirse.
  */
 export async function crearHistoria(db, h) {

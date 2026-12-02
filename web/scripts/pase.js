@@ -7,6 +7,8 @@
       - La URL acepta ?q= para compartir; tras consultar se reescribe con el
         código, nunca con el teléfono ni el Instagram.
    3. Ranking Top 10 (GET /api/pase/ranking)
+   La dirección de la API y las fechas de la temporada llegan en los data-* de
+   #consulta (salen de web/data/negocio.ts y config/temporada.json).
    Sin dependencias. El contrato de la API está en docs/pase-void.md.
    ========================================================================== */
 (function () {
@@ -27,6 +29,7 @@
   };
 
   var $ = function (sel) { return document.querySelector(sel); };
+  var datos = $('#consulta').dataset;
   var form = $('#form-consulta');
   var input = $('#q');
   var errorCampo = $('#q-error');
@@ -43,7 +46,7 @@
 
   var estado = {
     hoy: hoyBogota(),
-    programa: null,
+    programa: { start: datos.inicio, end: datos.fin }, // lo reemplaza /api/pase/programa
     actual: null,   // última consulta exitosa
     ranking: null,
     pidiendo: 0     // para ignorar respuestas viejas
@@ -117,10 +120,8 @@
     history.replaceState(null, '', url);
   }
 
-  // Mientras voidarcadecy.com siga en Cloudflare, la API vive en otra dirección (AWS).
-  // En AWS y en local la API está en el mismo sitio y esto queda vacío.
-  var meta = document.querySelector('meta[name="pase-api"]');
-  var API = /(^|\.)voidarcadecy\.com$/.test(location.hostname) && meta ? meta.content : '';
+  // Vacía = la API está en este mismo sitio. Se define al construir con PUBLIC_API_PASE.
+  var API = (datos.api || '').replace(/\/$/, '');
 
   function api(ruta, cuerpo) {
     var opciones = { headers: { Accept: 'application/json' }, cache: 'no-store' };
@@ -145,8 +146,8 @@
     if (!caja) return;
     var texto = caja.querySelector('[data-texto]');
     var p = estado.programa;
-    var inicio = p ? p.start : '2026-12-03';
-    var fin = p ? p.end : '2027-01-12';
+    var inicio = p.start;
+    var fin = p.end;
     var hoy = estado.hoy;
     var cual;
     if (hoy < inicio) {
@@ -291,7 +292,7 @@
     var card = d.card;
     var season = d.season || {};
     var hoy = estado.hoy;
-    var prog = d.program || estado.programa || { start: '2026-12-03', end: '2027-01-12' };
+    var prog = d.program || estado.programa;
     var antes = hoy < prog.start;
     var despues = hoy > prog.end;
 
@@ -357,8 +358,7 @@
       var fecha = '';
       if (s) {
         var horas = s.kind === 'horas';
-        var rot = [-8, 6, -3, 9, -5][i];
-        sello = '<span class="stamp stamp--' + (horas ? 'horas' : 'comida') + '" style="--rot:' + rot + 'deg;--i:' + i + '">' +
+        sello = '<span class="stamp stamp--' + (horas ? 'horas' : 'comida') + '">' +
           icono(horas ? 'i-ctrl' : 'i-food') + '</span>';
         fecha = fechaCorta(s.date);
         etiqueta += 'sello de ' + (horas ? 'horas' : 'comida') + ' del ' + fechaLarga(s.date) + '.';
@@ -559,10 +559,9 @@
     if (!data) return;
     if (!data.top.length) {
       programaListo.then(function () {
-        var p = estado.programa;
-        var antes = p ? estado.hoy < p.start : estado.hoy < '2026-12-03';
-        rankingCuerpo.innerHTML = '<p class="board__empty">' + (antes
-          ? 'El ranking arranca el ' + esc(fechaLarga(p ? p.start : '2026-12-03')) + ' con los primeros sellos de la temporada.'
+        var inicio = estado.programa.start;
+        rankingCuerpo.innerHTML = '<p class="board__empty">' + (estado.hoy < inicio
+          ? 'El ranking arranca el ' + esc(fechaLarga(inicio)) + ' con los primeros sellos de la temporada.'
           : 'Todavía nadie suma sellos. El primer sello te pone de primero.') + '</p>';
       });
       rankingActualizado.textContent = '';

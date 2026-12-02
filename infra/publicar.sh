@@ -1,48 +1,137 @@
 #!/usr/bin/env bash
-# Publica la página y la API en AWS. La primera vez crea todo; después solo actualiza.
-#   ./aws/publicar.sh
-# Opcional: DOMINIOS="voidarcadecy.com,www.voidarcadecy.com" CERTIFICADO_ARN=arn:... ./aws/publicar.sh
+# Publica Void Arcade en AWS. La primera vez crea todo; después solo actualiza.
+#   ./infra/publicar.sh --revisar [prod|prueba]   construye, prueba y muestra qué se crearía (no crea nada)
+#   ./infra/publicar.sh prod|prueba               publica, después de que confirmes
+# Variables opcionales (AWS recuerda su valor hasta que pongas otro):
+#   DOMINIO=voidarcadecy.com CERTIFICADO_ARN=arn:...   dominio propio (DOMINIO= vacío lo quita)
+#   CORREO_PRESUPUESTO=correo@...                      alerta de gasto de USD 5 al mes
+#   CONFIRMAR=<entorno>                                confirma sin preguntar
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=""
-STACK=${STACK:-void-arcade}
-SECRETOS=aws/.secretos
+. infra/comun.sh
+
+REVISAR=""; ENTORNO=""
+for a in "$@"; do
+  case "$a" in
+    --revisar) REVISAR=1 ;;
+    prod|prueba) ENTORNO=$a ;;
+    *) ENTORNO=""; REVISAR=""; break ;;
+  esac
+done
+if [ -n "$REVISAR" ]; then ENTORNO=${ENTORNO:-prod}; fi
+if [ -z "$ENTORNO" ]; then echo "Uso: ./infra/publicar.sh [--revisar] prod|prueba" >&2; exit 2; fi
+
+DATOS=void-arcade-$ENTORNO-datos
+WEB=void-arcade-$ENTORNO-web
+SECRETOS=infra/.secretos-$ENTORNO
+DIST=${DIST:-dist}
+
+# ---------- 1. Construcción, pruebas y revisión (todo en este computador) ----------
+echo "→ Construyendo la página en $DIST"
+PUBLIC_API_PASE="" npx --no-install astro build --outDir "$DIST"
+DIST="$DIST" npm test # después de construir: revisa la página que se va a publicar
+node infra/revisar.mjs "$ENTORNO" "$DIST"
+INICIO=$(node -p 'require("./config/temporada.json").inicio')
+FIN=$(node -p 'require("./config/temporada.json").fin')
+
+echo
+echo "→ Validando las plantillas (solo lectura)"
+for t in datos web; do
+  aws cloudformation validate-template --template-body "file://infra/$t.yaml" --query Description --output text
+done
+
+echo
+echo "Entorno:  $ENTORNO"
+echo "Stacks:   $DATOS (base de datos) y $WEB (página y API)"
+echo "Pase:     del $INICIO al $FIN (config/temporada.json)"
+echo "Costo:    sin cuota fija, solo por uso. Con el tráfico del local, menos de USD 1 al mes."
+if [ -z "${DOMINIO+x}" ]; then
+  echo "Dominio:  sin cambios (si nunca se puso: URL de CloudFront, oculta para Google)"
+else
+  echo "Dominio:  ${DOMINIO:-SE QUITA (queda la URL de CloudFront, oculta para Google)}"
+fi
+
+if [ -n "$REVISAR" ]; then
+  echo
+  echo "✓ Solo revisión: no se creó ni cambió nada en AWS."
+  exit 0
+fi
+
+# ---------- 2. Confirmación: antes de esto no se cambia nada en AWS ----------
+cargar_cuenta
+confirmar
+HAY_DATOS=$(existe_stack "$DATOS")
+HAY_WEB=$(existe_stack "$WEB")
 
 # Se crean una sola vez y quedan solo en este computador (.gitignore).
 if [ ! -f "$SECRETOS" ]; then
-  if aws cloudformation describe-stacks --stack-name "$STACK" >/dev/null 2>&1; then
-    echo "El stack $STACK ya existe y falta $SECRETOS. Cópialo del computador donde se creó." >&2; exit 1
+  if [ "$HAY_WEB" = si ]; then
+    echo "El stack $WEB ya existe y falta $SECRETOS. Cópialo del computador donde se creó." >&2; exit 1
   fi
   (umask 077; printf 'ORIGEN_SECRETO=%s\nSETUP_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 12)" > "$SECRETOS")
 fi
 # shellcheck disable=SC1090
-source "$SECRETOS"
+. "./$SECRETOS"
 
-echo "→ Infraestructura (la primera vez tarda unos 5 minutos)"
-PARAMS=(OrigenSecreto="$ORIGEN_SECRETO" SetupKey="$SETUP_KEY")
-[ -n "${DOMINIOS:-}" ] && PARAMS+=(Dominios="$DOMINIOS")
-[ -n "${CERTIFICADO_ARN:-}" ] && PARAMS+=(CertificadoArn="$CERTIFICADO_ARN")
-aws cloudformation deploy --stack-name "$STACK" --template-file aws/plantilla.yaml \
-  --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset --parameter-overrides "${PARAMS[@]}"
-salida() { aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+# desplegar <datos|web> <stack> Parametro=valor...
+desplegar() {
+  local parte=$1 stack=$2; shift 2
+  aws cloudformation deploy --stack-name "$stack" --template-file "infra/$parte.yaml" \
+    --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
+    --tags Project=void-arcade Environment="$ENTORNO" Component="$parte" ManagedBy=cloudformation \
+    --parameter-overrides "$@"
+}
 
-echo "→ API (las migraciones nuevas se aplican solas)"
+# ---------- 3. Base de datos ----------
+echo "→ $DATOS (ya existe: $HAY_DATOS)"
+PARAMS=(Entorno="$ENTORNO")
+if [ -n "${CORREO_PRESUPUESTO+x}" ]; then PARAMS+=(CorreoPresupuesto="$CORREO_PRESUPUESTO"); fi
+desplegar datos "$DATOS" "${PARAMS[@]}"
+aws cloudformation update-termination-protection --stack-name "$DATOS" --enable-termination-protection >/dev/null
+
+# ---------- 4. Página y API ----------
+echo "→ $WEB (ya existe: $HAY_WEB; la primera vez tarda unos 5 minutos)"
+PARAMS=(Entorno="$ENTORNO" BaseBucket="$(salida "$DATOS" BaseBucket)" OrigenSecreto="$ORIGEN_SECRETO" SetupKey="$SETUP_KEY"
+  TemporadaInicio="$INICIO" TemporadaFin="$FIN")
+if [ -n "${DOMINIO+x}" ]; then PARAMS+=(Dominio="$DOMINIO"); fi
+if [ -n "${CERTIFICADO_ARN+x}" ]; then PARAMS+=(CertificadoArn="$CERTIFICADO_ARN"); fi
+desplegar web "$WEB" "${PARAMS[@]}"
+
+echo "→ Código de la API (las migraciones nuevas se aplican solas)"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-# .mjs y package.json: Node necesita saber que src/*.js son módulos.
+# package.json: Node necesita saber que api/*.js son módulos.
 echo '{"type":"module"}' > "$TMP/package.json"
-cp -R src migrations "$TMP/"; mkdir "$TMP/aws"; cp aws/lambda.mjs aws/base.mjs "$TMP/aws/"
-(cd "$TMP" && zip -qr api.zip package.json src migrations aws)
-aws lambda update-function-code --function-name "$(salida FuncionNombre)" --zip-file "fileb://$TMP/api.zip" >/dev/null
-aws lambda wait function-updated-v2 --function-name "$(salida FuncionNombre)"
+mkdir "$TMP/infra"; cp infra/lambda.mjs infra/base.mjs "$TMP/infra/"; cp -R api migrations "$TMP/"
+(cd "$TMP" && zip -qrX api.zip package.json api migrations infra -x '*.DS_Store')
+FUNCION=$(salida "$WEB" FuncionNombre)
+aws lambda update-function-code --function-name "$FUNCION" --zip-file "fileb://$TMP/api.zip" >/dev/null
+aws lambda wait function-updated-v2 --function-name "$FUNCION"
 
-echo "→ Página"
-BUCKET="s3://$(salida SitioBucket)"
-NO=(--exclude _headers --exclude _redirects --exclude '*.DS_Store')
-aws s3 sync public "$BUCKET" "${NO[@]}" --exclude 'fonts/*' --exclude 'img/*' --exclude 'video/*' --cache-control 'public, max-age=0, must-revalidate' --only-show-errors
-aws s3 sync public/img "$BUCKET/img" "${NO[@]}" --cache-control 'public, max-age=2592000' --only-show-errors
-aws s3 sync public/video "$BUCKET/video" "${NO[@]}" --cache-control 'public, max-age=2592000' --only-show-errors
-aws s3 sync public/fonts "$BUCKET/fonts" "${NO[@]}" --cache-control 'public, max-age=31536000, immutable' --only-show-errors
-aws s3 sync public "$BUCKET" "${NO[@]}" --delete --only-show-errors
-aws cloudfront create-invalidation --distribution-id "$(salida CdnId)" --paths '/*' >/dev/null
+echo "→ Archivos de la página"
+BUCKET="s3://$(salida "$WEB" SitioBucket)"
+SIEMPRE='public, max-age=0, must-revalidate'
+MES='public, max-age=2592000'
+ANIO='public, max-age=31536000, immutable'
+# Cada llamada sube solo lo suyo; lo ya subido por una anterior se salta.
+# Primero lo que usan las páginas y de último las páginas.
+subir() { aws s3 sync "$DIST" "$BUCKET" --only-show-errors --exclude '*' "$@"; }
+subir --include 'assets/*.woff2' --content-type font/woff2 --cache-control "$ANIO"
+subir --include 'assets/*' --exclude '*.DS_Store' --cache-control "$ANIO"
+subir --include 'img/*.webp' --include 'video/*.webp' --content-type image/webp --cache-control "$MES"
+subir --include 'img/*' --include 'video/*' --exclude '*.DS_Store' --cache-control "$MES"
+subir --include '*.webmanifest' --content-type application/manifest+json --cache-control "$SIEMPRE"
+subir --include '*.txt' --content-type 'text/plain; charset=utf-8' --cache-control "$SIEMPRE"
+subir --include '*.html' --content-type 'text/html; charset=utf-8' --cache-control "$SIEMPRE"
+RESTO=(--exclude _headers --exclude _redirects --exclude '*.DS_Store')
+subir --include '*' "${RESTO[@]}" --cache-control "$SIEMPRE"
+aws s3 sync "$DIST" "$BUCKET" --only-show-errors "${RESTO[@]}" --cache-control "$SIEMPRE" --delete
+aws cloudfront create-invalidation --distribution-id "$(salida "$WEB" CdnId)" --paths '/*' >/dev/null
 
-echo "✓ Listo: $(salida Url)"
+echo
+echo "→ Recursos en AWS con las etiquetas de Void Arcade ($ENTORNO)"
+aws resourcegroupstaggingapi get-resources --query 'ResourceTagMappingList[].[ResourceARN]' --output text \
+  --tag-filters Key=Project,Values=void-arcade Key=Environment,Values="$ENTORNO" || true
+echo
+echo "✓ Listo: $(salida "$WEB" Url)"
+echo "  CloudFront: $(salida "$WEB" CdnDominio)"
+echo "  Guarda una copia de $SECRETOS en un lugar seguro: no se sube a Git."

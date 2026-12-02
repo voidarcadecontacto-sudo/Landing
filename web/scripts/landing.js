@@ -82,6 +82,15 @@
     nav.classList.add('is-visible');
   }
 
+  // En el celular, la pestaña de la página actual puede quedar fuera de la barra: se
+  // centra moviendo solo la lista (scrollIntoView podría mover toda la página).
+  var actual = document.querySelector('.nav__links a[aria-current]');
+  if (actual) {
+    var a = actual.getBoundingClientRect();
+    var l = actual.parentNode.getBoundingClientRect();
+    actual.parentNode.scrollLeft += a.left + a.width / 2 - (l.left + l.width / 2);
+  }
+
   /* ---------- 3. Clips de video ----------
      Se bajan completos con fetch y se reproducen desde memoria: Safari exige
      respuestas por rangos (206) y el hosting actual responde siempre 200.

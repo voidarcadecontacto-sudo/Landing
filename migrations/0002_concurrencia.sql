@@ -1,6 +1,6 @@
 -- Pase VOID — reglas atómicas y límites de uso (ver docs/pase-void.md, "Concurrencia").
 -- Las reglas de sellos, canjes e historias se validan dentro del mismo INSERT
--- (INSERT ... SELECT ... WHERE) en src/db.js; esto agrega lo que esas sentencias
+-- (INSERT ... SELECT ... WHERE) en api/db.js; esto agrega lo que esas sentencias
 -- necesitan y un respaldo en la base para la regla de 1 historia por semana.
 
 -- Clave canónica de la estación (solo letras y dígitos, en mayúsculas) para la regla

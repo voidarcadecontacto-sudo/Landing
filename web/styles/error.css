@@ -1,0 +1,13 @@
+/* Void Arcade · Página 404. Tokens y botones viven en styles.css. */
+.err {
+  min-height: 100dvh; display: grid; align-content: center; justify-items: center;
+  gap: 18px; padding: 48px var(--gutter); text-align: center;
+  background: radial-gradient(70% 55% at 50% 0%, rgba(185, 67, 31, .28), transparent 70%), var(--c-bg);
+}
+.err__logo { border-radius: 50%; }
+.err__code {
+  font-family: var(--f-display); font-weight: 800; line-height: .85; letter-spacing: -.06em;
+  font-size: clamp(96px, 30vw, 220px); color: var(--c-accent);
+}
+.err__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+@media (max-width: 479px) { .err__actions { width: 100%; } .err__actions .btn { width: 100%; } }
