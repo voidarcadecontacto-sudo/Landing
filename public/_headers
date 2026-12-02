@@ -16,17 +16,18 @@
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: SAMEORIGIN
   Permissions-Policy: geolocation=(), microphone=(), camera=()
+  Strict-Transport-Security: max-age=31536000
   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
 
 # CSS, JS y fuentes que genera Astro: el nombre lleva un hash, así que nunca cambian.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
-# Archivos con nombre fijo: se cachean, pero no para siempre.
+# Fotos, dibujos, og.jpg y videos tienen nombre fijo: 1 día, para que al reemplazar uno se vea pronto.
 /img/*
-  Cache-Control: public, max-age=2592000
+  Cache-Control: public, max-age=86400
 /video/*
-  Cache-Control: public, max-age=2592000
+  Cache-Control: public, max-age=86400
 
 # El HTML no necesita regla: Cloudflare ya lo sirve con "max-age=0, must-revalidate",
 # así los cambios de precios salen de una.

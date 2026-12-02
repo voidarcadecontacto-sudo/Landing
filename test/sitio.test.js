@@ -207,6 +207,7 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
     assert.ok(archivos.includes('sitemap.xml'), 'Falta sitemap.xml');
     assert.ok(archivos.includes('robots.txt'), 'Falta robots.txt');
     assert.match(leer('robots.txt'), new RegExp(`^Sitemap: ${SITIO}/sitemap\\.xml$`, 'm'));
+    assert.doesNotMatch(leer('robots.txt'), /Disallow/, 'robots.txt no bloquea nada: /staff/ se oculta con noindex');
     const enMapa = [...leer('sitemap.xml').matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((m) => m[1]);
     assert.deepEqual(enMapa.toSorted(), indexables.map((p) => SITIO + p.ruta).toSorted());
     const staff = paginas.find((p) => p.ruta === '/staff/');
@@ -225,7 +226,7 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
   test('la portada abre con el titular, el lema y sus accesos', () => {
     const p = paginas.find((x) => x.ruta === '/');
     const hero = p.limpio.slice(p.limpio.indexOf('id="top"'), p.limpio.indexOf('</header>'));
-    for (const t of ['<h1', 'Facatativá', 'href="#tarifas"', 'href="/pase/"', 'href="/enlaces/"']) assert.ok(hero.includes(t), `al inicio le falta ${t}`);
+    for (const t of ['<h1', 'Facatativá', 'href="#reservas"', 'href="#tarifas"', 'href="https://maps', 'href="/enlaces/"']) assert.ok(hero.includes(t), `al inicio le falta ${t}`);
     for (const id of ['top', 'nosotros', 'horarios', 'temporada', 'countdown', 'galeria', 'tarifas', 'menu', 'fiestas', 'reservas', 'ubicacion']) assert.ok(p.ids.includes(id), `falta id="${id}"`);
   });
 
@@ -241,6 +242,44 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
       const [base] = p.de('link').filter((l) => l.rel === 'stylesheet');
       return base && leer(base.href.slice(1)).includes('--c-accent:') ? [] : ['la primera hoja de estilos no es la base'];
     });
+  });
+
+  test('lo que la gente busca: "videojuegos" y "cumpleaños", sin pasarse de largo', () => {
+    porPagina(indexables, (p) => [
+      ...(p.titulo.length > 60 ? [`título de ${p.titulo.length} letras (máximo 60)`] : []),
+      ...(p.meta('description').length > 155 ? [`descripción de ${p.meta('description').length} letras (máximo 155)`] : []),
+      ...(!['/pase/', '/privacidad/'].includes(p.ruta) && !(/videojuegos/i.test(p.meta('description')) && /videojuegos/i.test(p.texto)) ? ['no dice "videojuegos" en la descripción y en el texto'] : []),
+    ]);
+    const de = (ruta) => paginas.find((p) => p.ruta === ruta);
+    assert.match(de('/').titulo, /videojuegos/i);
+    for (const t of [de('/').texto, de('/').meta('description'), de('/fiestas/').titulo, de('/fiestas/').meta('description')]) assert.match(t, /cumpleaños/i);
+    for (const ruta of ['/', '/fiestas/']) assert.ok(de(ruta).texto.includes('Sala de juegos y simuladores en Facatativá'), `${ruta}: falta el lema`);
+  });
+
+  test('teléfono visible, privacidad enlazada y movimiento que se puede pausar', () => {
+    porPagina(paginas.filter((p) => p.ruta !== '/staff/'), (p) => {
+      const f = [];
+      const tel = p.de('a').some((a) => a.href === 'tel:+573103420856');
+      if (p.ruta !== '/404.html' && !(tel && p.texto.includes('310 342 0856'))) f.push('falta el teléfono visible con tel:');
+      if (p.indexable && p.ruta !== '/privacidad/' && !p.de('a').some((a) => a.href === '/privacidad/')) f.push('falta el enlace a /privacidad/');
+      if (p.de('input').filter((a) => a.id === 'quieto' && a.type === 'checkbox').length !== 1) f.push('falta el interruptor para pausar el movimiento');
+      return f;
+    });
+  });
+
+  test('negocio para Google: pin de Maps, fotos del local y ningún código postal inventado', () => {
+    const p = paginas.find((x) => x.ruta === '/');
+    const n = JSON.parse(p.scripts.find((s) => s.a.type === 'application/ld+json').cuerpo)['@graph'].find((x) => x['@id'].endsWith('#negocio'));
+    assert.deepEqual([n.geo.latitude, n.geo.longitude], [4.8097623, -74.3523867]);
+    assert.ok(n.image.length >= 2 && n.image.every((u) => /\/img\/(fotos|sitio)\//.test(u)), 'image: solo fotos reales');
+    assert.ok(!('postalCode' in n.address));
+  });
+
+  test('reserva: nombre, fecha y hora obligatorios, sin topes que bloqueen la Party LAN', () => {
+    const campos = paginas.find((p) => p.ruta === '/').de('input');
+    for (const n of ['nombre', 'fecha', 'hora']) assert.ok('required' in campos.find((c) => c.name === n), `${n} debe ser obligatorio`);
+    // Las horas las revisa scripts/reservas.js según el servicio: un max="23:00" dejaría por fuera la LAN.
+    assert.ok(!('max' in campos.find((c) => c.name === 'hora')));
   });
 
   test('la palabra "cyber" no aparece en ningún texto', () => {

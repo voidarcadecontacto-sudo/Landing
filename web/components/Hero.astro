@@ -1,5 +1,5 @@
 ---
-// Inicio de la portada: el jefe oni-mecha sobre el cielo, el titular y dos botones.
+// Inicio de la portada: el jefe oni-mecha sobre el cielo, el titular y cuatro accesos.
 // Los accesos de Instagram ("link tree") viven en /enlaces/ (data/enlaces.ts).
 import Icono from './Icono.astro';
 import { negocio } from '../data/negocio';
@@ -30,12 +30,14 @@ import '../styles/secciones/hero.css';
       <span class="hero__lema">{negocio.lema}</span>
     </h1>
     <p class="hero__horario"><Icono nombre="clock" tam={16} />{negocio.horario.texto}</p>
-    {/* Sin el botón flotante de WhatsApp encima: en pantallas chicas taparía "Pase VOID" */}
-    <div class="hero__botones" data-sin-flotante>
-      <a class="btn btn--primary btn--lg" href="#tarifas">Ver tarifas</a>
-      <a class="btn btn--ghost btn--lg" href="/pase/">Pase VOID</a>
+    <div class="hero__botones">
+      <a class="btn btn--primary btn--lg" href="#reservas">Aparta tu estación</a>
+      <a class="btn btn--ghost btn--lg" href="#tarifas">Ver tarifas</a>
     </div>
-    <a class="hero__enlaces" href="/enlaces/">Todos los enlaces</a>
+    <p class="hero__enlaces">
+      <a href={negocio.mapa} target="_blank" rel="noopener">Cómo llegar</a>
+      <a href="/enlaces/">Todos los enlaces</a>
+    </p>
   </div>
 
   <div class="hero__lado hero__lado--a" aria-hidden="true">

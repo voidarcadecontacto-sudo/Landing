@@ -1,9 +1,15 @@
 // Pruebas de la lógica pura del Pase VOID. Correr con: npm test
 import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 
 import {
   aliasPublico,
+  claveIniciales,
   clasificarConsulta,
   claveEstacion,
   contarSellos,
@@ -41,7 +47,8 @@ import {
   vencimientoTarjeta,
   vistaTarjeta,
 } from '../api/reglas.js';
-import { redDeIp } from '../api/auth.js';
+import { hashPin, redDeIp } from '../api/auth.js';
+import { crearInstancia } from '../infra/base.mjs';
 
 describe('fechas en Bogotá', () => {
   test('el día cambia a las 7 p. m. UTC−5 = 00:00 UTC', () => {
@@ -178,16 +185,29 @@ describe('normalización', () => {
     assert.equal(normalizarEstacion(''), null);
     assert.equal(normalizarIniciales('dr'), 'DR');
     assert.equal(normalizarIniciales('d.r'), null);
+    for (const raro of [{ toString: 1 }, ['DR'], 7, undefined]) assert.equal(normalizarIniciales(raro), null);
     assert.ok(pinValido('1234'));
     assert.ok(pinValido('12345678'));
     assert.ok(!pinValido('123'));
     assert.ok(!pinValido('123456789'));
     assert.ok(!pinValido('12a4'));
     assert.ok(!pinValido(1234));
-    // PIN nuevo (setup, empleado nuevo o reset): 6 a 8 dígitos
-    assert.ok(pinNuevoValido('135790'));
-    assert.ok(!pinNuevoValido('1357'));
-    assert.ok(!pinNuevoValido('123456789'));
+    // Para comparar, "áp", "Ap" y "AP" son las mismas iniciales.
+    assert.equal(claveIniciales(' áp '), 'AP');
+    assert.equal(claveIniciales(null), null);
+  });
+
+  test('PIN nuevo: 6 a 8 dígitos y nada fácil de adivinar', () => {
+    for (const pin of ['847305', '580274', '9071536', '40718293']) assert.ok(pinNuevoValido(pin), `${pin} debe servir`);
+    for (const pin of [
+      '1357', '123456789', '84730a', 847305, // formato
+      '000000', '7777777', '123123', '121212', '12341234', // repetidos
+      '123456', '654321', '345678', '890123', '13579135', '87654321', // secuencias y saltos iguales
+      '112233', '99887766', '222333', '999888', '000001', '100000', '1111211', // grupos y un solo dígito distinto
+      '147258', '159753', '123789', '789123', '258456', '963852', '951753', // líneas del teclado
+      '246810', '123457', '112358', '314159', '14789632', // lista
+      '031226', '150890', '900815', '081990', '199008', '15081990', '19900815', // fechas
+    ]) assert.ok(!pinNuevoValido(pin), `${pin} no debe servir`);
   });
 
   test('clave de estación: la misma estación escrita distinto es la misma', () => {
@@ -225,9 +245,9 @@ describe('alias público enmascarado', () => {
     assert.equal(nombreCorto('  '), 'Jugador');
   });
 
-  test('menores: solo el código, nunca el nombre', () => {
+  test('menores: ni el nombre ni el código completo', () => {
     const alias = aliasPublico({ name: 'Tomás Gómez', ig: null, code: 'V-0012', is_minor: 1 });
-    assert.equal(alias, 'Jugador V-0012');
+    assert.equal(alias, 'Jugador V-00**');
     assert.ok(!alias.includes('Tom'));
   });
 });
@@ -489,5 +509,185 @@ describe('ranking y métricas', () => {
     assert.equal(porcentaje(0, 0), null);
     assert.equal(promedio(5, 3), 1.67);
     assert.equal(promedio(0, 0), 0);
+  });
+});
+
+// ── Base de datos: migración de una base vieja y borrado ───────────────────
+
+describe('base creada antes del ingreso con iniciales', () => {
+  const MIGRACIONES = join(import.meta.dirname, '../migrations');
+
+  /** Una instancia de la API sobre una base vieja (solo las migraciones 1 y 2) con datos reales. */
+  async function conBaseVieja() {
+    const carpeta = mkdtempSync(join(tmpdir(), 'void-migracion-'));
+    const vieja = join(carpeta, 'vieja.sqlite');
+    const db = new DatabaseSync(vieja);
+    for (const f of readdirSync(MIGRACIONES).sort().slice(0, 2)) db.exec(readFileSync(join(MIGRACIONES, f), 'utf8'));
+    db.exec('PRAGMA user_version = 2');
+    const staff = db.prepare('INSERT INTO staff (name, initials, role, pin_hash, pin_salt, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    // Dos personas activas con las mismas iniciales, y PIN que hoy se rechazarían por débiles.
+    for (const [nombre, ini, rol, pin, activo] of [
+      ['Diana Rojas', 'DR', 'admin', '123456', 1], ['Darío Rey', 'DR', 'cajero', '4321', 1], ['Ex Cajero', 'EX', 'cajero', '222222', 0],
+    ]) {
+      const { hash, salt } = await hashPin(pin);
+      staff.run(nombre, ini, rol, hash, salt, activo, '2026-11-20T15:00:00.000Z');
+    }
+    db.exec(`
+      INSERT INTO players (id, code, name, phone, ig, is_minor, created_at, created_by) VALUES
+        (1, 'V-0001', 'Clienta Viejísima', '573001112233', 'clienta.vieja', 0, '2026-12-03T15:00:00.000Z', 1),
+        (2, 'V-0002', 'Niño Antiguo', NULL, NULL, 1, '2026-12-03T15:00:00.000Z', 2);
+      INSERT INTO cards (id, player_id, seq, issued_at, expires_at, issued_by) VALUES
+        (1, 1, 1, '2026-12-03T15:00:00.000Z', '2027-01-02', 1), (2, 2, 1, '2026-12-03T15:00:00.000Z', '2027-01-02', 1);
+      INSERT INTO stamps (card_id, player_id, kind, visit_date, staff_id, created_at, voided_at, void_reason, voided_by) VALUES
+        (1, 1, 'horas', '2026-12-03', 2, '2026-12-03T15:00:00.000Z', NULL, NULL, NULL),
+        (1, 1, 'horas', '2026-12-03', 2, '2026-12-03T15:01:00.000Z', '2026-12-03T15:02:00.000Z', 'era de Pepita Secreta', 1);
+      -- Dos historias de la misma clienta en una semana: una vinculada después y otra con un @ anterior.
+      INSERT INTO stories (player_id, ig, week_start, visit_date, station, station_key, expires_on, staff_id, created_at) VALUES
+        (1, 'cuenta.anterior', '2026-11-30', '2026-12-03', 'PS5 ZORAIDA', 'PS5ZORAIDA', '2026-12-10', 2, '2026-12-03T15:00:00.000Z'),
+        (1, 'clienta.vieja', '2026-11-30', '2026-12-04', 'SWITCH', 'SWITCH', '2026-12-11', 2, '2026-12-04T15:00:00.000Z');
+      INSERT INTO login_attempts (ip, at) VALUES ('10.0.0.1', '${new Date().toISOString()}');`);
+    db.close();
+
+    let objeto = { etag: 'v1', datos: readFileSync(vieja) };
+    const almacen = {
+      leer: async (etag) => (etag === objeto.etag ? { igual: true } : objeto),
+      guardar: async (datos, etag, commit) => {
+        objeto = { etag: `${etag}+`, datos, commit };
+        return objeto.etag;
+      },
+    };
+    const instancia = crearInstancia({
+      almacen,
+      archivo: join(carpeta, 'pase.sqlite'),
+      migraciones: MIGRACIONES,
+      env: { DEV_NOW: '2026-12-05', PROGRAM_START: '2026-12-03', PROGRAM_END: '2027-01-12' },
+    });
+    const pedir = async (metodo, ruta, body, cookie = '', dia = '2026-12-05') => {
+      const res = await instancia(new Request(`http://x${ruta}`, {
+        method: metodo,
+        headers: { 'content-type': 'application/json', 'x-ip-visitante': '10.0.0.1', 'x-dev-now': dia, cookie },
+        body: metodo === 'GET' ? undefined : JSON.stringify(body || {}),
+      }));
+      return { status: res.status, data: await res.json(), cookie: res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') };
+    };
+    return { pedir, archivo: () => objeto.datos.toString('latin1'), limpiar: () => rmSync(carpeta, { recursive: true, force: true }) };
+  }
+
+  test('nadie queda sin ingreso, las iniciales repetidas se corrigen y los datos se borran del archivo', async (t) => {
+    const { pedir, archivo, limpiar } = await conBaseVieja();
+    t.after(limpiar);
+    const entrar = (initials, pin, cookie) => pedir('POST', '/api/staff/login', { initials, pin }, cookie);
+
+    // Con las mismas iniciales, el PIN decide quién entra.
+    const diana = await entrar('dr', '123456');
+    assert.deepEqual([diana.status, diana.data.staff?.name], [200, 'Diana Rojas']);
+    const dario = await entrar('DR', '4321');
+    assert.deepEqual([dario.status, dario.data.staff?.name], [200, 'Darío Rey']);
+    assert.equal((await entrar('EX', '222222')).status, 401, 'un desactivado no entra');
+
+    // Primero se corrigen las iniciales; después se puede cambiar el PIN.
+    const editar = (id, body) => pedir('PATCH', `/api/staff/equipo/${id}`, body, diana.cookie);
+    assert.equal((await editar(2, { pin: '847305' })).status, 409);
+    assert.equal((await editar(2, { initials: 'DRE' })).status, 200);
+    assert.equal((await entrar('DRE', '4321')).status, 200, 'el mismo PIN con las iniciales nuevas');
+    assert.equal((await editar(2, { pin: '847305' })).status, 200);
+    assert.equal((await pedir('GET', '/api/staff/me', null, dario.cookie)).status, 401, 'cambiar el PIN cierra sus sesiones');
+
+    // Jugadores de antes: siguen ahí, sin autorización registrada hasta que alguien la anote.
+    const ficha = await pedir('GET', '/api/staff/jugadores/1', null, diana.cookie);
+    assert.deepEqual([ficha.data.player.name, ficha.data.player.consentAt, ficha.data.card.total], ['Clienta Viejísima', null, 1]);
+    const conPermiso = await pedir('PATCH', '/api/staff/jugadores/1', { consent: true }, diana.cookie);
+    assert.deepEqual([conPermiso.data.player.consentAt?.slice(0, 10), conPermiso.data.player.consentBy], ['2026-12-05', 'DR']);
+
+    // Borrar: el archivo que se sube a S3 ya no trae el texto, ni en los espacios libres.
+    const datos = ['ZORAIDA', 'Clienta Viej', '573001112233', 'clienta.vieja', 'cuenta.anterior', 'Pepita Secreta'];
+    for (const x of datos) assert.ok(archivo().includes(x), `antes de borrar está "${x}"`);
+    assert.equal((await pedir('POST', '/api/staff/jugadores/1/borrar', { confirm: 'V-0001' }, diana.cookie)).status, 200);
+    for (const x of datos) assert.ok(!archivo().includes(x), `quedó "${x}" en el archivo de la base`);
+    assert.ok(archivo().includes('Antiguo'), 'los demás jugadores siguen');
+    const metricas = (await pedir('GET', '/api/staff/metricas', null, diana.cookie)).data;
+    assert.deepEqual([metricas.historias, metricas.sellosHoras, metricas.jugadoresConPase], [2, 1, 1], 'se conservan los conteos');
+
+    // Al cerrar la temporada tampoco queda la IP de los ingresos fallidos.
+    assert.ok(archivo().includes('10.0.0.1'));
+    const todo = await pedir('POST', '/api/staff/datos/borrar', { confirm: 'BORRAR TODO' }, diana.cookie, '2027-01-13');
+    assert.deepEqual([todo.status, todo.data], [200, { jugadores: 1, historias: 0 }]);
+    for (const x of ['10.0.0.1', 'Antiguo']) assert.ok(!archivo().includes(x), `quedó "${x}" tras borrar todo`);
+  });
+});
+
+// ── /pase/: la API caída no es lo mismo que "no existe ese jugador" ────────
+
+describe('pase.js distingue un fallo del servicio de un jugador inexistente', () => {
+  const codigo = readFileSync(join(import.meta.dirname, '../web/scripts/pase.js'), 'utf8');
+
+  /** Corre la página con un código recordado y una API que responde `consulta`. */
+  async function abrir(consulta, search = '') {
+    const elementos = {};
+    const elemento = () => ({
+      dataset: { inicio: '2026-12-03', fin: '2027-01-12', api: '' },
+      classList: { add() {}, remove() {}, toggle() {} },
+      addEventListener() {}, setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {},
+      querySelector: () => elemento(), querySelectorAll: () => [],
+      innerHTML: '', textContent: '', value: '', hidden: true,
+    });
+    const guardado = { 'voidPase.codigo': 'V-0012' };
+    const location = { pathname: '/pase/', search, hash: '', origin: 'https://x' };
+    const contexto = {
+      document: { querySelector: (s) => (elementos[s] ??= elemento()) },
+      localStorage: { getItem: (k) => guardado[k] ?? null, setItem: (k, v) => { guardado[k] = v; }, removeItem: (k) => { delete guardado[k]; } },
+      history: { replaceState: (a, b, url) => { location.url = url; } },
+      location,
+      URLSearchParams,
+      setTimeout: () => 0,
+      fetch: async (ruta) => (ruta.endsWith('/consulta') ? consulta() : new Response('<!doctype html>', { status: 404 })),
+    };
+    contexto.window = contexto;
+    runInNewContext(codigo, contexto);
+    await new Promise((listo) => setTimeout(listo, 20));
+    return { recordado: guardado['voidPase.codigo'], url: location.url, texto: elementos['#mi-pase-cuerpo'].innerHTML };
+  }
+  const json = (status, data) => () => Response.json(data, { status });
+
+  for (const [caso, respuesta, aviso] of [
+    ['404 en HTML (no hay API en ese servidor)', () => new Response('<!doctype html>', { status: 404 }), /no está disponible/],
+    ['405 en HTML (hosting que no acepta POST)', () => new Response('<!doctype html>', { status: 405 }), /no está disponible/],
+    ['200 en HTML', () => new Response('<!doctype html>', { status: 200 }), /no está disponible/],
+    ['503 con JSON', json(503, { error: 'El sistema no respondió.' }), /no está disponible/],
+    ['sin red', () => { throw new TypeError('Failed to fetch'); }, /Revisa tu internet/],
+    ['429', json(429, { error: 'Muchas.' }), /muchas consultas/],
+    ['429 de API Gateway', json(429, { message: 'Too Many Requests' }), /muchas consultas/],
+  ]) {
+    test(`${caso}: avisa y conserva el código`, async () => {
+      const r = await abrir(respuesta);
+      assert.equal(r.recordado, 'V-0012');
+      assert.match(r.texto, aviso);
+      assert.doesNotMatch(r.texto, /No encontramos/);
+      assert.equal(r.url, '/pase/?q=V-0012', 'recargar vuelve a intentar');
+    });
+  }
+
+  test('404 de la API: el jugador no existe y se olvida el código', async () => {
+    const r = await abrir(json(404, { error: 'No encontramos ese jugador.' }));
+    assert.equal(r.recordado, undefined);
+    assert.match(r.texto, /No encontramos ese jugador/);
+    assert.equal(r.url, '/pase/');
+  });
+
+  test('un enlace a un jugador que no existe no borra el código propio', async () => {
+    const r = await abrir(json(404, { error: 'No encontramos ese jugador.' }), '?q=V-0007');
+    assert.equal(r.recordado, 'V-0012');
+    assert.match(r.texto, /No encontramos ese jugador/);
+  });
+
+  test('200: pinta el pase', async () => {
+    const r = await abrir(json(200, {
+      alias: '@ana***', code: 'V-0012', season: { stamps: 1, cardsCompleted: 0, rank: 1 }, storyThisWeek: { used: true, rewardPending: true },
+      card: { seq: 1, expiresAt: '2027-01-02', status: 'activa', stamps: [{ kind: 'comida' }], total: 1, comida: 1, horas: 0, prize3: 'bloqueado', prize5: 'bloqueado', missing: 'Te falta.' },
+      program: { start: '2026-12-03', end: '2027-01-12' },
+    }));
+    assert.equal(r.recordado, 'V-0012');
+    assert.match(r.texto, />Comida</);
+    assert.doesNotMatch(r.texto, /undefined|NaN|Invalid/);
   });
 });

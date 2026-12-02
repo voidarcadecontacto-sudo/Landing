@@ -10,6 +10,8 @@ export const negocio = {
   telefono: '573103420856',
   direccion: { calle: 'Calle 4 #3-81', ciudad: 'Facatativá', departamento: 'Cundinamarca', pais: 'CO' },
   mapa: 'https://maps.app.goo.gl/v4W4zqx5ZFjjnoeG9',
+  /** El pin de la ficha de Google Maps. */
+  geo: { latitud: 4.8097623, longitud: -74.3523867 },
   horario: { abre: '09:00', cierra: '23:00', texto: 'Todos los días, 9:00 a.m. a 11:00 p.m.' },
   pagos: ['Efectivo', 'Transferencia'],
   redes: {
@@ -18,6 +20,13 @@ export const negocio = {
     facebook: 'https://www.facebook.com/profile.php?id=61593139452561',
   },
 } as const;
+
+/** Datos legales de /privacidad/. Los que estén vacíos no se muestran: llénalos solo con datos reales. */
+export const legal: { razonSocial: string; nit: string; correoDatos: string } = {
+  razonSocial: '',
+  nit: '',
+  correoDatos: '',
+};
 
 /** Fechas del Pase VOID, inclusive y en hora de Bogotá (config/temporada.json). */
 export const temporada = temporadaJson;
@@ -29,6 +38,11 @@ export const apiPase: string = import.meta.env.PUBLIC_API_PASE ?? '';
 export function whatsapp(mensaje?: string): string {
   return `https://wa.me/${negocio.telefono}${mensaje ? `?text=${encodeURIComponent(mensaje)}` : ''}`;
 }
+
+/** "310 342 0856", como se escribe en Colombia (sin el 57). */
+export const telefonoVisible = negocio.telefono.slice(2).replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3');
+/** Enlace para llamar. */
+export const llamar = `tel:+${negocio.telefono}`;
 
 const MESES = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',

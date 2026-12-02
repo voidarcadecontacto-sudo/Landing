@@ -5,8 +5,9 @@
      - Las reglas del Pase las aplica el servidor. Aquí solo se ayuda a no
        equivocarse (botones deshabilitados con su motivo) y se muestra el
        mensaje de error del servidor tal cual.
-     - Nada sensible en localStorage: la sesión vive en la cookie HttpOnly.
-     - Si la API responde 401, el panel se bloquea y vuelve al PIN.
+     - Nada sensible en localStorage (solo las iniciales usadas en este aparato):
+       la sesión vive en la cookie HttpOnly.
+     - Si la API responde 401, el panel se bloquea y vuelve al ingreso.
    ========================================================================== */
 (() => {
   'use strict';
@@ -171,14 +172,15 @@
     }
   }
 
-  // ── Diálogo (confirmar, pedir motivo o PIN) ─────────────────────────────
+  // ── Diálogo (confirmar, pedir motivo, texto o PIN) ──────────────────────
   const dlg = $('#dlg');
   const dlgForm = $('#dlg-form');
+  const dlgFields = { reason: $('#dlg-textarea'), pin: $('#dlg-input'), text: $('#dlg-text') };
   let dlgHandler = null;
   let dlgResolve = null;
 
   /**
-   * openDialog({ title, html, confirmLabel, cancelLabel, danger, field: 'reason'|'pin', fieldLabel,
+   * openDialog({ title, html, confirmLabel, cancelLabel, danger, field: 'reason'|'pin'|'text', fieldLabel,
    *              onConfirm(value) → Promise }) → Promise<boolean>
    * Si onConfirm lanza un error, se muestra dentro del diálogo y este sigue abierto.
    */
@@ -193,21 +195,18 @@
     cancel.hidden = o.cancelLabel === null;
     cancel.textContent = o.cancelLabel || 'Cancelar';
     $('.dlg__actions').classList.toggle('is-single', o.cancelLabel === null);
-    const field = $('#dlg-field');
-    const ta = $('#dlg-textarea');
-    const pin = $('#dlg-input');
-    field.hidden = !o.field;
-    ta.hidden = o.field !== 'reason';
-    pin.hidden = o.field !== 'pin';
-    ta.value = '';
-    pin.value = '';
+    $('#dlg-field').hidden = !o.field;
+    Object.entries(dlgFields).forEach(([k, el]) => {
+      el.hidden = k !== o.field;
+      el.value = '';
+    });
+    const field = dlgFields[o.field];
     $('#dlg-label').textContent = o.fieldLabel || '';
-    $('#dlg-label').setAttribute('for', o.field === 'pin' ? 'dlg-input' : 'dlg-textarea');
+    $('#dlg-label').setAttribute('for', (field || dlgFields.reason).id);
     clearError($('#dlg-error'));
     dlgHandler = o.onConfirm || null;
     dlg.showModal();
-    if (o.field === 'reason') ta.focus();
-    else if (o.field === 'pin') pin.focus();
+    if (field) field.focus();
     else cancel.hidden ? ok.focus() : cancel.focus();
     return new Promise((resolve) => {
       dlgResolve = resolve;
@@ -227,7 +226,7 @@
   });
   dlgForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const field = !$('#dlg-textarea').hidden ? $('#dlg-textarea') : !$('#dlg-input').hidden ? $('#dlg-input') : null;
+    const field = Object.values(dlgFields).find((el) => !el.hidden);
     const value = field ? field.value.trim() : undefined;
     if (!dlgHandler) return closeDialog(true);
     const handler = dlgHandler;
@@ -241,10 +240,8 @@
         $('#dlg-error').textContent = err.message;
         $('#dlg-error').hidden = false;
         // Un PIN rechazado se escribe de nuevo desde cero (evita guardar dígitos sobrantes).
-        if (!$('#dlg-input').hidden) {
-          $('#dlg-input').value = '';
-          $('#dlg-input').focus();
-        }
+        if (field === dlgFields.pin) field.value = '';
+        if (field) field.focus();
       }
     });
   });
@@ -258,25 +255,23 @@
   }
 
   // ── Primer uso ──────────────────────────────────────────────────────────
-  // No hay un endpoint que diga "no hay empleados", así que se pregunta a /setup
-  // con un cuerpo vacío: si ya hay empleados responde 409 (sin costo); si no hay,
-  // responde 403, pero el servidor lo cuenta como intento fallido (5 = bloqueo de
-  // 15 min). Por eso la pregunta se hace UNA sola vez por navegador y la respuesta
-  // se recuerda (solo una marca sí/no, nada sensible).
-  const FLAG = 'voidStaffSetup'; // 'listo' | 'pendiente'
-  function readFlag() {
+  // No hay un endpoint que diga "no hay empleados": se pregunta a /setup con un cuerpo vacío.
+  // Si ya hay empleados responde 409; si no, 403. Cuando ya hay equipo se recuerda esa
+  // respuesta (solo una marca, nada sensible) para no volver a preguntar.
+  const FLAG = 'voidStaffSetup';
+  const INICIALES = 'voidStaffIniciales'; // las últimas usadas aquí, la más reciente primero
+  function readLocal(k) {
     try {
-      return localStorage.getItem(FLAG);
+      return localStorage.getItem(k);
     } catch {
       return null;
     }
   }
-  function writeFlag(v) {
+  function writeLocal(k, v) {
     try {
-      if (v) localStorage.setItem(FLAG, v);
-      else localStorage.removeItem(FLAG);
+      localStorage.setItem(k, v);
     } catch {
-      /* sin almacenamiento: se vuelve a preguntar la próxima vez */
+      /* sin almacenamiento: se pregunta o se escribe cada vez */
     }
   }
   function showSetup(msg) {
@@ -289,21 +284,16 @@
     $('#setup-key').focus();
   }
   async function decideGate(msg) {
-    const flag = readFlag();
-    if (flag === 'listo') return showLogin(msg);
-    if (flag === 'pendiente') return showSetup();
+    if (readLocal(FLAG) === 'listo') return showLogin(msg);
     try {
       await api('/api/staff/setup', { method: 'POST', body: {}, gate: true });
       showLogin(msg);
     } catch (err) {
-      if (err.status === 409) {
-        writeFlag('listo');
-        showLogin(msg);
-      } else if (err.status === 403 || err.status === 422) { // 422: así llega el 403 en AWS
-        writeFlag('pendiente');
+      if (err.status === 403 || err.status === 422) { // 422: así llega el 403 en AWS
         showSetup(/SETUP_KEY/.test(err.message) ? err.message : '');
       } else {
-        showLogin(err.status === 429 ? err.message : msg);
+        if (err.status === 409) writeLocal(FLAG, 'listo');
+        showLogin(msg);
       }
     }
   }
@@ -334,12 +324,12 @@
           body: { setupKey: f.setupKey.value, name: f.elements.name.value, initials: f.initials.value, pin },
         });
         f.reset();
-        writeFlag('listo');
+        rememberMe(r.staff);
         await signedIn(r.staff);
         toast(`Listo, ${r.staff.name}. Ya eres admin. Agrega al equipo en la pestaña Equipo.`);
       } catch (err) {
         if (err.status === 409) {
-          writeFlag('listo');
+          writeLocal(FLAG, 'listo');
           showLogin(err.message);
           return;
         }
@@ -348,8 +338,37 @@
     });
   });
 
-  // ── Ingreso con PIN ─────────────────────────────────────────────────────
+  // ── Ingreso: iniciales + PIN ────────────────────────────────────────────
+  const iniInput = $('#login-initials');
   const pinInput = $('#pin-input');
+  const usedInitials = () => (readLocal(INICIALES) || '').split(',').filter(Boolean);
+  function rememberMe(staff) {
+    writeLocal(FLAG, 'listo');
+    writeLocal(INICIALES, [staff.initials, ...usedInitials().filter((x) => x !== staff.initials)].slice(0, 6).join(','));
+  }
+  /** Pone las iniciales en el campo y marca su botón. */
+  function pickInitials(v) {
+    iniInput.value = v;
+    $$('#login-quien button').forEach((b) => b.setAttribute('aria-pressed', String(b.textContent === v)));
+  }
+  function renderInitials() {
+    const used = usedInitials();
+    $('#login-quien').hidden = used.length < 2;
+    $('#login-quien').innerHTML = used.map((x) => `<button type="button" class="btn btn--oscuro quien__btn">${esc(x)}</button>`).join('');
+    pickInitials(used[0] || '');
+  }
+  $('#login-quien').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    clearError($('#login-error'));
+    pinInput.value = '';
+    renderPin();
+    pickInitials(b.textContent);
+  });
+  iniInput.addEventListener('input', () => {
+    clearError($('#login-error'));
+    pickInitials(iniInput.value.toUpperCase().replace(/[^A-ZÁÉÍÓÚÑ]/g, ''));
+  });
   const pinForm = $('#f-login');
   function renderPin() {
     const n = pinInput.value.length;
@@ -365,6 +384,7 @@
     clearError($('#login-error'));
     pinInput.value = '';
     renderPin();
+    renderInitials();
     document.title = 'Panel del equipo | Void Arcade';
   }
   function pressKey(k) {
@@ -381,9 +401,11 @@
   // Teclado físico (tableta con teclado o computador de caja)
   document.addEventListener('keydown', (e) => {
     if (views.login.hidden || e.target === pinInput || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (/^\d$/.test(e.key)) {
+    if (/^\d$/.test(e.key)) { // aunque el cursor esté en las iniciales: los dígitos son del PIN
       pressKey(e.key);
       e.preventDefault();
+    } else if (e.target === iniInput) {
+      return; // letras, borrar y Enter funcionan como en cualquier campo
     } else if (e.key === 'Backspace') {
       pressKey('del');
       e.preventDefault();
@@ -396,15 +418,17 @@
     e.preventDefault();
     const pin = pinInput.value;
     const box = $('#login-error');
-    if (pin.length < 4) {
-      box.textContent = 'El PIN tiene entre 4 y 8 dígitos.';
+    const falta = !iniInput.value ? 'Escribe tus iniciales.' : pin.length < 4 ? 'El PIN tiene entre 4 y 8 dígitos.' : '';
+    if (falta) {
+      box.textContent = falta;
       box.hidden = false;
+      if (!iniInput.value) iniInput.focus();
       return;
     }
     busy($('#pin-go'), async () => {
       try {
-        const r = await api('/api/staff/login', { method: 'POST', gate: true, body: { pin } });
-        writeFlag('listo');
+        const r = await api('/api/staff/login', { method: 'POST', gate: true, body: { initials: iniInput.value, pin } });
+        rememberMe(r.staff);
         await signedIn(r.staff);
       } catch (err) {
         pinInput.value = '';
@@ -446,6 +470,47 @@
       pill.textContent = 'Temporada terminada';
     }
   }
+  /** Admin: si la temporada terminó y siguen guardados datos de clientes, se avisa en todas las páginas. */
+  async function loadDatos() {
+    const aviso = $('#aviso-datos');
+    aviso.hidden = true;
+    if (state.me?.role !== 'admin') return;
+    let d;
+    try {
+      d = await api('/api/staff/datos');
+    } catch {
+      return; // es solo un aviso: se vuelve a pedir al entrar o abrir Equipo
+    }
+    const quedan = d.jugadores + d.historias > 0;
+    const cuantos = `${plural(d.jugadores, 'jugador', 'jugadores')} y ${plural(d.historias, 'historia', 'historias')}`;
+    aviso.hidden = !(d.terminada && quedan);
+    aviso.innerHTML = `La temporada terminó y siguen guardados los datos de ${cuantos}. <a href="#/equipo">Revisar y borrar</a>`;
+    $('#datos-borrar').hidden = aviso.hidden;
+    $('#datos-texto').textContent = !quedan
+      ? 'No hay datos personales de clientes guardados.'
+      : d.terminada
+        ? `La temporada terminó el ${fDate(d.fin, { year: true })}. Siguen guardados los datos de ${cuantos}.${d.pendientes ? ` Ojo: ${plural(d.pendientes, 'hora gratis sigue', 'horas gratis siguen')} sin usar y sin vencer. Si borras ahora, no sabrás de quién son.` : ''}`
+        : `Hay datos de ${cuantos}. Desde el día siguiente al ${fDate(d.fin, { year: true })}, cuando termina la temporada, aquí podrás borrarlos todos. No se borran solos.`;
+  }
+  $('#datos-borrar').addEventListener('click', () => {
+    openDialog({
+      title: '¿Borrar los datos de todos?',
+      html: `<p>Se borran nombre, teléfono e Instagram de <strong>todos</strong> los jugadores y de las historias.</p>
+        <p>Quedan los conteos de las métricas. Nadie podrá volver a consultar su pase.</p>
+        <p class="banner banner--warn">No se puede deshacer.</p>`,
+      field: 'text',
+      fieldLabel: 'Para confirmar escribe BORRAR TODO',
+      confirmLabel: 'Borrar todo',
+      danger: true,
+      onConfirm: async (txt) => {
+        const r = await api('/api/staff/datos/borrar', { method: 'POST', body: { confirm: txt.toUpperCase() } });
+        state.player = null;
+        toast(`Datos borrados: ${plural(r.jugadores, 'jugador', 'jugadores')} y ${plural(r.historias, 'historia', 'historias')}.`);
+        await loadDatos();
+      },
+    });
+  });
+
   function seasonWarning() {
     const p = state.programa;
     if (!p || p.active) return '';
@@ -463,15 +528,16 @@
     clearInterval(keepAlive);
     keepAlive = setInterval(checkSession, 3 * 60 * 1000);
     route();
+    loadDatos();
   }
 
-  /** Cierre automático visible: si la sesión venció, se vuelve al PIN. */
+  /** Cierre automático visible: si la sesión venció, se vuelve al ingreso. */
   function lockSession(msg) {
     clearInterval(keepAlive);
     closeDialog(false);
     state.player = null;
     state.storyPlayer = null;
-    showLogin(msg || 'Tu sesión terminó. Ingresa de nuevo con tu PIN.');
+    showLogin(msg || 'Tu sesión terminó. Ingresa de nuevo.');
   }
   async function checkSession() {
     if (!state.me) return;
@@ -596,6 +662,12 @@
     $('#n-contact-hint').textContent = minor
       ? 'El teléfono (de un acudiente) es opcional para menores.'
       : 'Escribe al menos el teléfono o el Instagram.';
+    // Cambiar de adulto a menor (o al revés) cambia quién autoriza: se vuelve a preguntar.
+    $('#n-consent').checked = false;
+    $('#n-consent-title').textContent = minor ? 'Su acudiente autoriza guardar sus datos' : 'El jugador autoriza guardar sus datos';
+    $('#n-consent-text').textContent = minor
+      ? 'Pregúntale a su mamá, papá o acudiente, en persona. Se usan solo para el Pase VOID.'
+      : 'Pregúntale antes de marcar. Se usan solo para el Pase VOID.';
     if (minor) $('#n-ig').value = '';
   }
   $('#n-minor').addEventListener('change', syncMinor);
@@ -618,7 +690,7 @@
     const box = $('#nuevo-error');
     clearError(box);
     const isMinor = $('#n-minor').checked;
-    const body = { name: fNuevo.elements.name.value.trim(), isMinor };
+    const body = { name: fNuevo.elements.name.value.trim(), isMinor, consent: $('#n-consent').checked };
     if (fNuevo.phone.value.trim()) body.phone = fNuevo.phone.value.trim();
     if (!isMinor && fNuevo.ig.value.trim()) body.ig = fNuevo.ig.value.trim();
     busy($('button[type=submit]', fNuevo), async () => {
@@ -725,6 +797,7 @@
       p.ig && `<span>IG <b>@${esc(p.ig)}</b></span>`,
       p.isMinor && '<span class="badge badge--warn">Menor de edad</span>',
       `<span>Alias público <b>${esc(p.alias)}</b></span>`,
+      p.consentAt && `<span>Autorizó datos <b>${esc(fDate(isoToYmd(p.consentAt), { weekday: false, year: true }))}</b> (${esc(p.consentBy || '?')})</span>`,
     ].filter(Boolean);
     const season = d.season;
     const seasonTxt = `Temporada: <b>${plural(season.stamps, 'sello', 'sellos')}</b>${season.rank ? ` · puesto <b>#${season.rank}</b>` : ''} · ${plural(season.cardsCompleted, 'tarjeta completada', 'tarjetas completadas')}`;
@@ -846,8 +919,11 @@
           <div class="actions">
             <a class="btn btn--oscuro btn--sm" href="#/jugador/${p.id}/editar">Editar datos</a>
             <button class="btn btn--oscuro btn--sm" type="button" id="f-story">Historia de Instagram</button>
+            ${p.consentAt ? '' : '<button class="btn btn--oscuro btn--sm" type="button" id="f-consent">Registrar autorización</button>'}
           </div>
         </header>
+
+        ${p.consentAt ? '' : `<p class="banner banner--warn">Falta la autorización ${p.isMinor ? 'de su acudiente' : 'del jugador'} para guardar sus datos. Pídesela en esta visita.</p>`}
 
         ${warn ? `<p class="banner banner--warn">${esc(warn)}</p>` : ''}
 
@@ -899,6 +975,7 @@
           <h2 class="block__title" id="t-tarjetas">Historial de tarjetas</h2>
           <ul class="rows">${cardRows || '<li class="rows__empty">Sin tarjetas.</li>'}</ul>
         </section>
+        ${state.me.role === 'admin' ? '<div class="actions"><button class="btn btn--danger btn--sm" type="button" id="f-erase">Borrar sus datos personales</button></div>' : ''}
       </div>`;
   }
 
@@ -915,6 +992,8 @@
     if (voidBtn) return voidStamp(Number(voidBtn.dataset.void));
     const useBtn = e.target.closest('[data-use]');
     if (useBtn) return useStory(Number(useBtn.dataset.use), useBtn.dataset.who, () => pageJugador(state.player.player.id));
+    if (e.target.closest('#f-consent')) return addConsent();
+    if (e.target.closest('#f-erase')) return erasePlayer();
     if (e.target.closest('#f-story')) {
       state.storyPlayer = state.player.player;
       location.hash = '#/historias';
@@ -1008,6 +1087,45 @@
     });
   }
 
+  function addConsent() {
+    const p = state.player.player;
+    openDialog({
+      title: '¿Autoriza guardar sus datos?',
+      html: `<p>${p.isMinor ? 'Pregúntale a la mamá, el papá o el acudiente de' : 'Pregúntale a'} <strong>${esc(p.name)} (${esc(p.code)})</strong>. Se usan solo para el Pase VOID.</p>
+        <p><a href="/privacidad/" target="_blank" rel="noopener">Ver la política de privacidad</a></p>
+        <p>Queda registrado con la fecha y tus iniciales. Si no autoriza, pídele a un admin que borre sus datos.</p>`,
+      confirmLabel: 'Sí, autoriza',
+      onConfirm: async () => {
+        state.player = await api(`/api/staff/jugadores/${p.id}`, { method: 'PATCH', body: { consent: true } });
+        renderFicha();
+        toast('Autorización registrada.');
+      },
+    });
+  }
+
+  function erasePlayer() {
+    const p = state.player.player;
+    openDialog({
+      title: '¿Borrar sus datos personales?',
+      html: `<p>Se borran el nombre, el teléfono y el Instagram de <strong>${esc(p.name)} (${esc(p.code)})</strong>, también en sus historias.</p>
+        <p>Pierde su tarjeta y sus sellos. En las métricas solo quedan los conteos.</p>
+        <p class="banner banner--warn">No se puede deshacer.</p>`,
+      field: 'text',
+      fieldLabel: `Para confirmar escribe su código: ${p.code}`,
+      confirmLabel: 'Borrar sus datos',
+      danger: true,
+      onConfirm: async (txt) => {
+        await api(`/api/staff/jugadores/${p.id}/borrar`, { method: 'POST', body: { confirm: txt } });
+        state.player = null;
+        state.lastCreated = null;
+        state.storyPlayer = null;
+        toast(`Datos de ${p.code} borrados.`);
+        location.hash = '#/jugadores';
+        loadDatos();
+      },
+    });
+  }
+
   // ── Editar datos ────────────────────────────────────────────────────────
   const fEditar = $('#f-editar');
   let editId = null;
@@ -1059,7 +1177,7 @@
   const fHist = $('#f-historia');
   function storyWho(h) {
     if (h.playerName) return `${h.playerName} (${h.playerCode})${h.ig ? ` · @${h.ig}` : ''}`;
-    return h.ig ? `@${h.ig}` : 'Sin cuenta';
+    return h.ig ? `@${h.ig}` : 'Datos borrados';
   }
   function storyRow(h) {
     const st = {
@@ -1081,6 +1199,7 @@
       <div class="row__side">
         <span class="badge ${st[0]}">${st[1]}</span>
         ${h.status === 'pendiente' ? `<button type="button" class="btn btn--primary btn--sm" data-use="${h.id}" data-who="${esc(storyWho(h))}">Marcar usada</button>` : ''}
+        ${!h.playerId && h.ig && state.me.role === 'admin' ? `<button type="button" class="btn btn--oscuro btn--sm" data-forget="${h.id}" data-who="${esc(storyWho(h))}">Borrar su @</button>` : ''}
       </div>
     </li>`;
   }
@@ -1094,6 +1213,20 @@
         await api(`/api/staff/historias/${id}/usar`, { method: 'POST' });
         toast('Hora gratis marcada como usada.');
         after();
+      },
+    });
+  }
+
+  function forgetStory(id, who) {
+    openDialog({
+      title: '¿Borrar su Instagram?',
+      html: `<p>La historia de <strong>${esc(who)}</strong> queda sin cuenta. Sigue contando en las métricas.</p><p class="banner banner--warn">No se puede deshacer.</p>`,
+      confirmLabel: 'Sí, borrar',
+      danger: true,
+      onConfirm: async () => {
+        await api(`/api/staff/historias/${id}/borrar-cuenta`, { method: 'POST' });
+        toast('Instagram borrado.');
+        loadStories();
       },
     });
   }
@@ -1157,6 +1290,8 @@
   $('#p-historias').addEventListener('click', (e) => {
     const useBtn = e.target.closest('[data-use]');
     if (useBtn) useStory(Number(useBtn.dataset.use), useBtn.dataset.who, loadStories);
+    const forgetBtn = e.target.closest('[data-forget]');
+    if (forgetBtn) forgetStory(Number(forgetBtn.dataset.forget), forgetBtn.dataset.who);
   });
 
   async function resolveMinor(codeRaw) {
@@ -1200,6 +1335,7 @@
           const ig = $('#h-ig').value.trim();
           if (!ig) throw new Error('Escribe el @instagram de quien publicó la historia.');
           body.ig = ig;
+          body.consent = $('#h-consent').checked; // la API solo lo exige si la cuenta no tiene pase
         }
         await sendStory(body, box);
       } catch (err) {
@@ -1350,6 +1486,7 @@
   function pageEquipo() {
     showPage('equipo', 'Equipo');
     loadTeam();
+    loadDatos();
   }
   async function loadTeam() {
     try {
@@ -1357,13 +1494,16 @@
       team = r.equipo || [];
       $('#t-list').innerHTML = team.map((s) => {
         const me = s.id === state.me.id;
+        const repetidas = s.active && team.some((x) => x.active && x.id !== s.id && x.initials === s.initials);
         return `<li class="row marco${s.active ? '' : ' is-void'}">
           <span class="prow__code muesca">${esc(s.initials)}</span>
           <div class="row__main">
             <span class="row__title">${esc(s.name)}${me ? ' (tú)' : ''}</span>
             <span class="row__meta">${s.role === 'admin' ? 'Admin' : 'Cajero'} · ${s.active ? 'Activo' : 'Desactivado'}</span>
+            ${repetidas ? '<span class="badge badge--warn">Iniciales repetidas: cámbialas</span>' : ''}
           </div>
           <div class="row__side">
+            <button type="button" class="btn btn--oscuro btn--sm" data-act="initials" data-id="${s.id}">Cambiar iniciales</button>
             ${s.active ? `<button type="button" class="btn btn--oscuro btn--sm" data-act="pin" data-id="${s.id}">Resetear PIN</button>` : ''}
             ${!me && s.active ? `<button type="button" class="btn btn--oscuro btn--sm" data-act="role" data-id="${s.id}">${s.role === 'admin' ? 'Pasar a cajero' : 'Hacer admin'}</button>` : ''}
             ${!me ? `<button type="button" class="btn btn--oscuro btn--sm" data-act="active" data-id="${s.id}">${s.active ? 'Desactivar' : 'Reactivar'}</button>` : ''}
@@ -1384,17 +1524,27 @@
     if (!b) return;
     const s = team.find((x) => x.id === Number(b.dataset.id));
     if (!s) return;
-    if (b.dataset.act === 'pin') {
+    if (b.dataset.act === 'pin' || (b.dataset.act === 'active' && !s.active)) {
+      // Reactivar también exige un PIN nuevo.
       openDialog({
-        title: `Nuevo PIN para ${s.name}`,
-        html: '<p>Escribe el PIN nuevo (6 a 8 dígitos) y entrégaselo en persona. Sus sesiones abiertas se cierran.</p>',
+        title: s.active ? `Nuevo PIN para ${s.name}` : `¿Reactivar a ${s.name}?`,
+        html: `<p>Escribe un PIN nuevo (6 a 8 dígitos, sin fechas ni secuencias) y entrégaselo en persona. ${s.active ? 'Sus sesiones abiertas se cierran.' : `Entra con sus iniciales, ${esc(s.initials)}. El PIN anterior ya no sirve.`}</p>`,
         field: 'pin',
         fieldLabel: 'PIN nuevo',
-        confirmLabel: 'Guardar PIN',
+        confirmLabel: s.active ? 'Guardar PIN' : 'Reactivar',
         onConfirm: async (pin) => {
           if (!/^\d{6,8}$/.test(pin || '')) throw new Error('El PIN debe tener entre 6 y 8 dígitos.');
-          await patchStaff(s.id, { pin }, `PIN de ${s.name} actualizado.`);
+          await patchStaff(s.id, s.active ? { pin } : { active: true, pin }, s.active ? `PIN de ${s.name} actualizado.` : `${s.name} reactivado.`);
         },
+      });
+    } else if (b.dataset.act === 'initials') {
+      openDialog({
+        title: `Iniciales de ${s.name}`,
+        html: `<p>Ahora son <strong>${esc(s.initials)}</strong>. Con las nuevas ingresa y firma los sellos: avísale.</p>`,
+        field: 'text',
+        fieldLabel: 'Iniciales nuevas (1 a 4 letras)',
+        confirmLabel: 'Guardar iniciales',
+        onConfirm: (initials) => patchStaff(s.id, { initials }, `Iniciales de ${s.name} actualizadas.`),
       });
     } else if (b.dataset.act === 'role') {
       const role = s.role === 'admin' ? 'cajero' : 'admin';
@@ -1407,15 +1557,12 @@
         onConfirm: () => patchStaff(s.id, { role }, `${s.name} ahora es ${role}.`),
       });
     } else {
-      const active = !s.active;
       openDialog({
-        title: active ? `¿Reactivar a ${s.name}?` : `¿Desactivar a ${s.name}?`,
-        html: active
-          ? '<p>Podrá entrar otra vez con su PIN.</p>'
-          : '<p>No podrá entrar al panel y se cierran sus sesiones. Sus sellos y registros se conservan.</p>',
-        confirmLabel: active ? 'Sí, reactivar' : 'Sí, desactivar',
-        danger: !active,
-        onConfirm: () => patchStaff(s.id, { active }, active ? `${s.name} reactivado.` : `${s.name} desactivado.`),
+        title: `¿Desactivar a ${s.name}?`,
+        html: '<p>No podrá entrar al panel y se cierran sus sesiones. Sus sellos y registros se conservan.</p>',
+        confirmLabel: 'Sí, desactivar',
+        danger: true,
+        onConfirm: () => patchStaff(s.id, { active: false }, `${s.name} desactivado.`),
       });
     }
   });
@@ -1446,7 +1593,7 @@
     renderPin();
     try {
       const r = await api('/api/staff/me', { gate: true });
-      writeFlag('listo');
+      rememberMe(r.staff);
       await signedIn(r.staff);
     } catch (err) {
       if (err.status === 401) await decideGate();

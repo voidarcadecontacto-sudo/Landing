@@ -1,5 +1,5 @@
 ---
-// Panel interno del equipo (Pase VOID). Nunca en buscadores: también lo dicen public/_headers y robots.txt.
+// Panel interno del equipo (Pase VOID). Nunca en buscadores: también lo dicen public/_headers e infra/web.yaml.
 import Base from '../../layouts/Base.astro';
 import Icono from '../../components/Icono.astro';
 import Iconos from '../../components/Iconos.astro';
@@ -57,7 +57,7 @@ const dominio = new URL(negocio.url).host;
         <div class="field">
           <label class="field__label" for="setup-initials">Iniciales</label>
           <input class="input input--caps" id="setup-initials" name="initials" type="text" autocomplete="off" maxlength="4" required>
-          <p class="field__hint">De 1 a 4 letras. Firman cada sello.</p>
+          <p class="field__hint">De 1 a 4 letras. Con ellas ingresas y firmas cada sello.</p>
         </div>
       </div>
       <div class="field-row">
@@ -70,21 +70,28 @@ const dominio = new URL(negocio.url).host;
           <input class="input input--pin" id="setup-pin2" name="pin2" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" maxlength="8" required>
         </div>
       </div>
+      <p class="field__hint">No uses fechas, números repetidos ni secuencias como 123456.</p>
       <p class="form-error" id="setup-error" role="alert" hidden></p>
       <button class="btn btn--primary btn--lg btn--block" type="submit">Crear administrador y entrar</button>
-      <button class="linkbtn" type="button" id="to-login">Ya hay equipo: ingresar con PIN</button>
+      <button class="linkbtn" type="button" id="to-login">Ya hay equipo: ingresar</button>
     </form>
   </div>
 </section>
-{/* INGRESO CON PIN */}
+{/* INGRESO: INICIALES + PIN */}
 <section class="gate" id="v-login" hidden aria-labelledby="t-login">
   <div class="gate__box gate__box--plain">
     <img class="gate__logo sprite" src="/img/pixel/logo-pixel.webp" alt="" width="64" height="64">
     <h1 class="gate__title" id="t-login">Panel del <span class="title__accent">equipo</span></h1>
     <p class="banner banner--warn" id="login-banner" role="status" hidden></p>
-    <p class="note">Escribe tu PIN y toca Entrar.</p>
+    <p class="note">Escribe tus iniciales y tu PIN, y toca Entrar.</p>
 
     <form class="pin" id="f-login" novalidate>
+      <div class="quien">
+        <label class="field__label" for="login-initials">Tus iniciales</label>
+        <input class="input input--caps quien__input" id="login-initials" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go">
+{/* Iniciales usadas en este aparato: un toque y listo (las pone web/scripts/staff.js). */}
+        <div class="quien__lista" id="login-quien" role="group" aria-label="Iniciales usadas en este aparato" hidden></div>
+      </div>
       <label class="visually-hidden" for="pin-input">PIN</label>
 {/* Campo real (para teclado físico y lectores de pantalla). Los puntos lo reflejan. */}
       <input class="pin__input" id="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off">
@@ -142,6 +149,8 @@ const dominio = new URL(negocio.url).host;
   </nav>
 
   <main class="main" id="main" tabindex="-1">
+{/* Solo admin, cuando la temporada terminó y aún hay datos de clientes guardados. */}
+    <p class="banner banner--warn aviso-datos" id="aviso-datos" hidden></p>
 {/* Buscar jugador */}
     <section class="page" id="p-jugadores" data-tab="jugadores" hidden aria-labelledby="t-jugadores">
       <div class="page__head">
@@ -181,6 +190,11 @@ const dominio = new URL(negocio.url).host;
           </div>
         </div>
         <p class="field__hint" id="n-contact-hint">Escribe al menos el teléfono o el Instagram.</p>
+        <label class="check check--box check--must">
+          <input type="checkbox" id="n-consent" name="consent" required>
+          <span><strong id="n-consent-title">El jugador autoriza guardar sus datos</strong><br><span class="note" id="n-consent-text"></span></span>
+        </label>
+        <p class="note">Si pregunta para qué se usan, muéstrale la <a href="/privacidad/" target="_blank" rel="noopener">política de privacidad</a>.</p>
         <div class="form-error" id="nuevo-error" role="alert" hidden></div>
         <button class="btn btn--primary btn--lg btn--block" type="submit">Crear jugador</button>
       </form>
@@ -253,7 +267,11 @@ const dominio = new URL(negocio.url).host;
         <div class="field" id="h-ig-field">
           <label class="field__label" for="h-ig">Instagram de quien publicó</label>
           <input class="input input--xl" id="h-ig" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@usuario">
-          <p class="field__hint">Revisa en su celular: tag a @voidarcadecy, ubicación y que la historia esté visible.</p>
+          <p class="field__hint">Revisa en su celular: tag a @voidarcadecy, ubicación y que la historia esté visible. </p>
+          <label class="check check--box">
+            <input type="checkbox" id="h-consent">
+            <span><strong>Autoriza guardar su @</strong><br><span class="note">Pregúntale si no tiene pase. Lo usamos para dar un premio por semana (<a href="/privacidad/" target="_blank" rel="noopener">privacidad</a>).</span></span>
+          </label>
         </div>
         <div class="field" id="h-code-field" hidden>
           <label class="field__label" for="h-code">Código del jugador menor</label>
@@ -272,7 +290,7 @@ const dominio = new URL(negocio.url).host;
             <label class="option"><input type="radio" name="station" value="PC GAMER 2"><span>PC Gamer 2</span></label>
             <label class="option"><input type="radio" name="station" value="__otra"><span>Otra</span></label>
           </div>
-          <input class="input input--caps" id="h-station-other" type="text" maxlength="30" autocomplete="off" placeholder="Escribe la estación" aria-label="Otra estación" hidden>
+          <input class="input input--caps" id="h-station-other" type="text" maxlength="30" autocomplete="off" placeholder="Consola o estación, sin nombres" aria-label="Otra estación, sin nombres de personas" hidden>
         </fieldset>
 
         <div class="checks">
@@ -352,6 +370,7 @@ const dominio = new URL(negocio.url).host;
           <div class="field">
             <label class="field__label" for="t-initials">Iniciales</label>
             <input class="input input--caps" id="t-initials" name="initials" type="text" autocomplete="off" maxlength="4" required>
+            <p class="field__hint">Con ellas ingresa. No se pueden repetir.</p>
           </div>
         </div>
         <fieldset class="fieldset">
@@ -360,21 +379,28 @@ const dominio = new URL(negocio.url).host;
             <label class="option"><input type="radio" name="role" value="cajero" checked><span>Cajero</span></label>
             <label class="option"><input type="radio" name="role" value="admin"><span>Admin</span></label>
           </div>
-          <p class="field__hint">El admin ve el equipo, crea empleados y puede anular cualquier sello.</p>
+          <p class="field__hint">El admin ve el equipo, crea empleados, anula cualquier sello y borra datos de clientes.</p>
         </fieldset>
         <div class="field">
           <label class="field__label" for="t-pin">PIN (6 a 8 dígitos)</label>
           <input class="input input--pin" id="t-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" maxlength="8" required>
-          <p class="field__hint">Cada persona tiene su propio PIN. No puede repetirse.</p>
+          <p class="field__hint">Cada persona tiene su propio PIN. Sin fechas, números repetidos ni secuencias como 123456.</p>
         </div>
         <div class="form-error" id="equipo-error" role="alert" hidden></div>
         <button class="btn btn--primary btn--lg btn--block" type="submit">Crear empleado</button>
       </form>
+
+      <section class="block" aria-labelledby="t-datos">
+        <h2 class="block__title" id="t-datos">Datos de los clientes</h2>
+        <p class="body-text" id="datos-texto"></p>
+        <p class="note">Para borrar a una sola persona, abre su ficha. Las copias de seguridad guardan los datos 30 días más y después se borran solas.</p>
+        <div class="actions"><button class="btn btn--danger" type="button" id="datos-borrar" hidden>Borrar los datos de la temporada</button></div>
+      </section>
     </section>
 
   </main>
 </div>
-{/* Diálogo único para confirmar, pedir un motivo o un PIN */}
+{/* Diálogo único para confirmar, pedir un motivo, un texto o un PIN */}
 <dialog class="dlg" id="dlg" aria-labelledby="dlg-title">
   <form class="dlg__form" id="dlg-form" method="dialog" novalidate>
     <h2 class="dlg__title" id="dlg-title"></h2>
@@ -383,6 +409,7 @@ const dominio = new URL(negocio.url).host;
       <label class="field__label" for="dlg-input" id="dlg-label"></label>
       <textarea class="input dlg__textarea" id="dlg-textarea" rows="3" maxlength="200" hidden></textarea>
       <input class="input input--pin" id="dlg-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" hidden>
+      <input class="input input--caps" id="dlg-text" type="text" maxlength="20" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" hidden>
     </div>
     <p class="form-error" id="dlg-error" role="alert" hidden></p>
     <div class="dlg__actions">

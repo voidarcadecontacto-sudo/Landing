@@ -1,7 +1,8 @@
 // Revisa las plantillas y lo construido SIN tocar AWS. Lo llama publicar.sh.
 //   node infra/revisar.mjs <prod|prueba> [carpeta construida]
 // - Todo recurso lleva las etiquetas de Void Arcade y un nombre void-arcade-<entorno>-...
-// - Las redirecciones y las CSP de web.yaml coinciden con _redirects y _headers.
+// - Las redirecciones, la CSP y HSTS de web.yaml coinciden con _redirects y _headers.
+// - Las rutas con límite propio existen antes que la etapa (DependsOn).
 // - Nada quedó en línea en el HTML (la CSP lo bloquearía).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -42,7 +43,7 @@ for (const parte of ['datos', 'web']) {
     if (!TIPOS[tipo]) { fallas.push(`${id}: agrega ${tipo} a TIPOS en infra/revisar.mjs`); continue; }
     const [campo, etiquetas] = TIPOS[tipo];
     const nombre = campo && new RegExp(`\\b${campo}: !Sub '([^']+)'`).exec(texto)?.[1];
-    if (campo) exigir(/^(\/aws\/lambda\/)?void-arcade-\$\{Entorno\}-/.test(nombre), `${id}: ${campo} sin el prefijo void-arcade-<entorno>-`);
+    if (campo) exigir(/^(\/aws\/(lambda|vendedlogs)\/)?void-arcade-\$\{Entorno\}-/.test(nombre), `${id}: ${campo} sin el prefijo void-arcade-<entorno>-`);
     if (etiquetas && etiquetas !== 'stack') {
       const t = texto.split(new RegExp(`^      ${etiquetas}:`, 'm'))[1] || '';
       for (const re of [/Project(?:, Value)?: void-arcade/, /Environment(?:, Value)?: !Ref Entorno/, /Component(?:, Value)?: \w/, /ManagedBy(?:, Value)?: cloudformation/]) {
@@ -69,12 +70,26 @@ const rutas = crearRutas();
 
 // _redirects (Cloudflare) y la función Rutas (CloudFront) deben decir lo mismo.
 for (const linea of leer('_redirects').split('\n').filter((l) => l.trim() && !l.startsWith('#'))) {
-  const [desde, hasta] = linea.trim().split(/\s+/);
+  const [desde, hasta, estado = '302'] = linea.trim().split(/\s+/);
   const r = rutas(url(desde));
-  exigir(r.redirige === hasta, `${desde}: _redirects va a ${hasta} y web.yaml a ${r.redirige || 'ningún lado'}`);
+  exigir(r.redirige === hasta && String(r.estado) === estado,
+    `${desde}: _redirects va a ${hasta} (${estado}) y web.yaml a ${r.redirige || 'ningún lado'} (${r.estado || 200})`);
 }
 const headers = leer('_headers');
 for (const cual of ['sitio', 'staff']) exigir(headers.includes(`: ${CSP[cual]}\n`), `La CSP de ${cual} no es igual en _headers y web.yaml`);
+
+const web = readFileSync(join(import.meta.dirname, 'web.yaml'), 'utf8');
+for (const [, seg] of web.matchAll(/AccessControlMaxAgeSec: (\d+)/g)) {
+  exigir(headers.includes(`  Strict-Transport-Security: max-age=${seg}\n`), `HSTS: _headers no tiene los ${seg} segundos de web.yaml`);
+}
+
+// API Gateway rechaza una etapa que nombra una ruta que todavía no existe.
+const etapa = web.split(/^  Etapa:/m)[1].split(/^  \w/m)[0];
+const antes = /DependsOn: \[(.+)\]/.exec(etapa)[1].split(', ');
+for (const [, clave] of etapa.matchAll(/^        '([A-Z]+ \/[^']+)':/gm)) {
+  const ruta = web.split(/^  (?=\w+:$)/m).find((t) => t.includes(`RouteKey: '${clave}'`));
+  exigir(ruta && antes.includes(/^\w+/.exec(ruta)[0]), `Etapa: la ruta "${clave}" debe existir y estar en DependsOn`);
+}
 
 for (const f of readdirSync(dist, { recursive: true }).filter((x) => x.endsWith('.html'))) {
   const carpeta = `/${relative('.', f).replace(/\/?index\.html$/, '')}`;

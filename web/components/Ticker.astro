@@ -1,6 +1,7 @@
 ---
 // Cinta diagonal: lo que se juega en Void (texto, sin logos de terceros). La segunda lista es
-// la copia que hace continuo el desplazamiento.
+// la copia que hace continuo el desplazamiento. Se detiene con el cursor, con el foco del teclado o
+// con el interruptor de la barra (Movimiento.astro).
 import { juegos } from '../data/tarifas';
 import { negocio } from '../data/negocio';
 
@@ -11,7 +12,7 @@ interface Props {
 const { adorno = false } = Astro.props;
 ---
 
-<section class="banda-caja" aria-hidden={adorno ? 'true' : undefined} aria-label={adorno ? undefined : 'Consolas y juegos en Void Arcade'}>
+<section class="banda-caja" tabindex={adorno ? undefined : 0} aria-hidden={adorno ? 'true' : undefined} aria-label={adorno ? undefined : 'Consolas y juegos en Void Arcade'}>
   <div class="banda">
     <p class="banda__marca" aria-hidden="true"><span class="wordmark">{negocio.nombre}</span></p>
     <div class="banda__pista">

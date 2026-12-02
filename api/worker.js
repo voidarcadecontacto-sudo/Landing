@@ -2,15 +2,18 @@
 // la corre infra/base.mjs (Lambda en producción, infra/local.mjs en tu computador).
 
 import {
+  claseDeAparato,
   cerrarSesion,
   consumirCupo,
   cookieBorrada,
   cookieSesion,
   crearSesion,
+  hashEquipo,
   hashPin,
-  ipDe,
-  limpiarFallos,
   igualesSeguro,
+  ipDe,
+  liberarIntento,
+  recordarEquipo,
   reservarIntento,
   staffConPin,
   staffDeSesion,
@@ -18,6 +21,7 @@ import {
 import * as db from './db.js';
 import { errorJson, exigir, HttpError, idDeRuta, json, leerJson } from './http.js';
 import {
+  claveIniciales,
   clasificarConsulta,
   contarSellos,
   enTemporada,
@@ -32,6 +36,7 @@ import {
   fechaLarga,
   HORAS_BLOQUEO_ESTACION,
   lunesDe,
+  MENSAJE_PIN_NUEVO,
   mensajeFueraDeTemporada,
   normalizarCodigo,
   normalizarEstacion,
@@ -41,7 +46,6 @@ import {
   normalizarTelefono,
   pinNuevoValido,
   pinValido,
-  PIN_NUEVO_MIN,
   resolverAhora,
   sumarDias,
   vencimientoHoraHistoria,
@@ -52,9 +56,6 @@ const MENSAJE_CRUCE = 'Otro registro de este jugador se hizo al mismo tiempo. Re
 
 // Límites de uso (reloj real). La consulta pública: 30 por minuto por red.
 const CONSULTAS_POR_MINUTO = 30;
-// Cambios de PIN (crear empleado o resetear): 10 cada 15 minutos por admin.
-const CAMBIOS_PIN_POR_VENTANA = 10;
-const VENTANA_CAMBIOS_PIN_MS = 15 * 60 * 1000;
 
 // ── Contexto por petición ──────────────────────────────────────────────────
 
@@ -159,23 +160,23 @@ async function consultar(ctx, q) {
   const d = await detalle(ctx, jugador.id);
   const card = d.currentCard;
 
-  // Historia de esta semana y hora gratis pendiente (la más reciente sin usar ni vencer).
+  // Historia de esta semana y si hay una hora gratis pendiente (sin usar ni vencer).
   const semana = lunesDe(ctx.hoy);
   const usadaSemana = d.rawStories.some((h) => h.week_start === semana);
-  const pendiente = d.rawStories.find((h) => estadoHistoria(h, ctx.hoy) === 'pendiente');
+  const pendiente = d.rawStories.some((h) => estadoHistoria(h, ctx.hoy) === 'pendiente');
 
-  // Solo datos del propio jugador, sin teléfono ni Instagram completo.
+  // Los códigos son consecutivos y cualquiera puede probarlos. Por eso no sale el teléfono, ni el
+  // Instagram completo, ni las fechas de sellos, visitas o historias (el vencimiento de la hora
+  // gratis es la fecha de la historia + 7 días: ese dato se da en caja).
   return json({
-    alias: d.player.alias,
+    alias: jugador.is_minor ? `Jugador ${jugador.code}` : d.player.alias,
     code: d.player.code,
     season: d.season,
     card: card && {
       seq: card.seq,
-      // Solo la fecha (Bogotá): la hora exacta de registro no le sirve al cliente.
-      issuedAt: fechaBogota(new Date(card.issuedAt)),
       expiresAt: card.expiresAt,
       status: card.status,
-      stamps: card.stamps,
+      stamps: card.stamps.map(({ kind }) => ({ kind })),
       total: card.total,
       comida: card.comida,
       horas: card.horas,
@@ -183,11 +184,7 @@ async function consultar(ctx, q) {
       prize5: card.prize5,
       missing: card.missing,
     },
-    storyThisWeek: {
-      used: usadaSemana,
-      rewardPending: Boolean(pendiente),
-      expiresOn: pendiente ? pendiente.expires_on : null,
-    },
+    storyThisWeek: { used: usadaSemana, rewardPending: pendiente },
     program: { start: ctx.inicio, end: ctx.fin },
   });
 }
@@ -207,40 +204,50 @@ async function getRankingPublico(ctx) {
 
 // ── Sesión del staff ───────────────────────────────────────────────────────
 
+/**
+ * Sin límite de intentos a propósito: la clave es aleatoria (96 bits, infra/publicar.sh) y no se
+ * puede adivinar probando. Con un límite, cualquiera podría impedir que el dueño cree su cuenta.
+ */
 async function postSetup(ctx) {
   const body = await leerJson(ctx.request);
-  const ip = ipDe(ctx.request);
   if ((await db.contarStaff(ctx.db)) > 0) {
-    throw new HttpError(409, 'El sistema ya tiene empleados. Inicia sesión con tu PIN.');
+    throw new HttpError(409, 'El sistema ya tiene empleados. Ingresa con tus iniciales y tu PIN.');
   }
   if (!ctx.env.SETUP_KEY) {
     throw new HttpError(403, 'Falta configurar la clave SETUP_KEY en el servidor.');
   }
-  // El intento se reserva antes de comparar la clave; si la clave es correcta se libera.
-  await reservarIntento(ctx.db, ip);
   if (typeof body.setupKey !== 'string' || !igualesSeguro(body.setupKey, ctx.env.SETUP_KEY)) {
     throw new HttpError(403, 'La clave de configuración no es correcta.');
   }
-  await limpiarFallos(ctx.db, ip);
   const datos = validarEmpleado(body, { role: 'admin' });
   const { hash, salt } = await hashPin(datos.pin);
   const creado = await db.crearStaff(ctx.db, { ...datos, hash, salt, ahoraIso: new Date().toISOString() });
-  const token = await crearSesion(ctx.db, creado.id);
-  return json({ staff: db.vistaStaff(creado) }, 201, [cookieSesion(token)]);
+  return json({ staff: db.vistaStaff(creado) }, 201, await abrirSesion(ctx, creado.id));
+}
+
+/** Cookies de un ingreso correcto: la sesión y la marca de aparato conocido. */
+async function abrirSesion(ctx, staffId, equipoConocido = null) {
+  return [
+    cookieSesion(await crearSesion(ctx.db, staffId)),
+    await recordarEquipo(ctx.db, ctx.request, staffId, equipoConocido),
+  ];
 }
 
 async function postLogin(ctx) {
   const body = await leerJson(ctx.request);
-  const ip = ipDe(ctx.request);
-  // Reserva atómica: si la red o el total ya llegaron al límite, 429 sin calcular PBKDF2.
-  // La reserva queda como fallo salvo que el PIN sea correcto.
-  await reservarIntento(ctx.db, ip);
+  const cuenta = claveIniciales(body.initials);
+  if (!cuenta) throw new HttpError(400, 'Escribe tus iniciales (de 1 a 4 letras). Si no ves dónde, actualiza la página.');
   const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
-  const empleado = pinValido(pin) ? await staffConPin(await db.staffActivos(ctx.db), pin) : null;
-  if (!empleado) throw new HttpError(401, 'PIN incorrecto.');
-  await limpiarFallos(ctx.db, ip);
-  const token = await crearSesion(ctx.db, empleado.id);
-  return json({ staff: db.vistaStaff(empleado) }, 200, [cookieSesion(token)]);
+  if (!pinValido(pin)) throw new HttpError(400, 'El PIN tiene entre 4 y 8 dígitos.');
+
+  const aparato = await claseDeAparato(ctx.db, ctx.request, cuenta);
+  // Reserva atómica: si algún tope está lleno, 429 sin calcular PBKDF2. Queda como fallo
+  // salvo que el PIN sea correcto.
+  const intento = await reservarIntento(ctx.db, { ...aparato, cuenta, ip: ipDe(ctx.request) });
+  const empleado = await staffConPin(await db.staffConIniciales(ctx.db, cuenta), pin);
+  if (!empleado) throw new HttpError(401, 'Las iniciales o el PIN no son correctos.');
+  await liberarIntento(ctx.db, intento);
+  return json({ staff: db.vistaStaff(empleado) }, 200, await abrirSesion(ctx, empleado.id, aparato.equipo));
 }
 
 async function postLogout(ctx) {
@@ -316,6 +323,15 @@ async function postJugador(ctx) {
   if (!isMinor && !phone && !ig) {
     throw new HttpError(400, 'Escribe al menos el teléfono o el Instagram del jugador.');
   }
+  // Ley 1581 de 2012: sin autorización no se guarda nada.
+  if (body.consent !== true) {
+    throw new HttpError(
+      400,
+      isMinor
+        ? 'Falta la autorización de su acudiente para guardar sus datos. Sin ella no se puede registrar a un menor.'
+        : 'Falta la autorización del jugador para guardar sus datos. Sin ella no se puede registrar.',
+    );
+  }
   await verificarDuplicados(ctx, { phone, ig });
   const id = await db.crearJugador(ctx.db, {
     name, phone, ig, isMinor, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso, hoy: ctx.hoy,
@@ -348,7 +364,53 @@ async function patchJugador(ctx) {
   }
   await verificarDuplicados(ctx, { phone: cambios.phone, ig: cambios.ig }, id);
   await db.actualizarJugador(ctx.db, id, cambios);
+  if (body.consent === true) await db.registrarAutorizacion(ctx.db, id, { staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso });
   return json(vistaDetalle(await detalle(ctx, id)));
+}
+
+// ── Borrado de datos personales (solo admin) ───────────────────────────────
+
+/** POST { confirm: 'V-0012' } — el admin escribe el código para no borrar a otro por error. */
+async function postBorrarJugador(ctx) {
+  const id = idDeRuta(ctx.params.id, 'jugador');
+  const { confirm } = await leerJson(ctx.request);
+  const jugador = await db.jugadorPorId(ctx.db, id);
+  if (!jugador) throw new HttpError(404, 'No encontramos ese jugador.');
+  if (normalizarCodigo(confirm) !== jugador.code) {
+    throw new HttpError(400, `Para borrar sus datos escribe su código: ${jugador.code}.`);
+  }
+  await db.borrarDatos(ctx.db, id, { staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso });
+  return json({ ok: true, code: jugador.code });
+}
+
+/** Borra el @ de una historia de alguien sin pase (los demás se borran desde su ficha). */
+async function postBorrarCuentaHistoria(ctx) {
+  const id = idDeRuta(ctx.params.id, 'historia');
+  await leerJson(ctx.request);
+  const h = await db.historiaPorId(ctx.db, id);
+  if (!h) throw new HttpError(404, 'No encontramos esa historia.');
+  if (h.player_id) throw new HttpError(409, 'Esta historia es de un jugador con pase. Borra sus datos desde su ficha.');
+  await db.borrarCuentaHistoria(ctx.db, id);
+  return json({ ok: true });
+}
+
+const CONFIRMA_TEMPORADA = 'BORRAR TODO';
+
+async function getDatos(ctx) {
+  return json({ terminada: ctx.hoy > ctx.fin, fin: ctx.fin, ...(await db.contarDatos(ctx.db, ctx.hoy)) });
+}
+
+/**
+ * Borra los datos personales de toda la temporada. Nunca pasa solo: es irreversible y lo decide
+ * el dueño. Solo se puede cuando la temporada ya terminó.
+ */
+async function postBorrarDatos(ctx) {
+  const { confirm } = await leerJson(ctx.request);
+  if (ctx.hoy <= ctx.fin) {
+    throw new HttpError(409, `La temporada termina el ${fechaLarga(ctx.fin)}. Los datos de todos se pueden borrar desde el día siguiente.`);
+  }
+  if (confirm !== CONFIRMA_TEMPORADA) throw new HttpError(400, `Para confirmar escribe ${CONFIRMA_TEMPORADA}.`);
+  return json(await db.borrarDatos(ctx.db, null, { staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso }));
 }
 
 // ── Sellos ─────────────────────────────────────────────────────────────────
@@ -398,7 +460,7 @@ async function postAnularSello(ctx) {
   if (reason.length < 3) throw new HttpError(400, 'Escribe el motivo de la anulación.');
   if (reason.length > 200) throw new HttpError(400, 'El motivo es muy largo (máximo 200 caracteres).');
   const sello = await db.selloPorId(ctx.db, id);
-  if (!sello) throw new HttpError(404, 'No encontramos ese sello.');
+  if (!sello || !(await db.jugadorPorId(ctx.db, sello.player_id))) throw new HttpError(404, 'No encontramos ese sello.');
   exigir(evaluarAnulacion({ sello, staff: ctx.staff, hoy: ctx.hoy }));
   await db.anularSello(ctx.db, { id, reason, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso });
   return json(vistaDetalle(await detalle(ctx, sello.player_id)));
@@ -480,6 +542,10 @@ async function postHistoria(ctx) {
     throw new HttpError(400, 'Indica el @instagram de la historia o el jugador (menores: por su código).');
   }
   if (jugador && jugador.is_minor) ig = null; // de los menores no se guarda Instagram
+  // Quien tiene pase ya autorizó al registrarse. La fecha y el empleado quedan en la historia.
+  if (!jugador && body.consent !== true) {
+    throw new HttpError(400, 'Esa cuenta no tiene pase: pregúntale si autoriza guardar su @ y marca la casilla. Sin eso no se puede registrar.');
+  }
 
   exigirTemporada(ctx);
   const weekStart = lunesDe(ctx.hoy);
@@ -583,24 +649,14 @@ function validarEmpleado(body, { role } = {}) {
   const rol = role || body.role;
   if (rol !== 'admin' && rol !== 'cajero') throw new HttpError(400, "El rol debe ser 'admin' o 'cajero'.");
   const pin = typeof body.pin === 'string' ? body.pin.trim() : String(body.pin ?? '');
-  if (!pinNuevoValido(pin)) throw new HttpError(400, `El PIN debe tener entre ${PIN_NUEVO_MIN} y 8 dígitos.`);
+  if (!pinNuevoValido(pin)) throw new HttpError(400, MENSAJE_PIN_NUEVO);
   return { name, initials, role: rol, pin };
 }
 
-/**
- * El ingreso es solo con PIN, así que dos personas no pueden compartirlo. Como el 409
- * revela que un PIN existe, cada admin tiene un cupo de cambios de PIN por ventana y
- * cada choque queda en el registro de la API.
- */
-async function verificarPinLibre(ctx, pin, excluirId = null) {
-  if (!(await consumirCupo(ctx.db, `pin:${ctx.staff.id}`, CAMBIOS_PIN_POR_VENTANA, VENTANA_CAMBIOS_PIN_MS))) {
-    throw new HttpError(429, 'Hiciste muchos cambios de PIN seguidos. Espera 15 minutos e intenta de nuevo.');
-  }
-  const activos = (await db.staffActivos(ctx.db)).filter((e) => e.id !== excluirId);
-  if (await staffConPin(activos, pin)) {
-    console.warn(`Pase VOID: el admin ${ctx.staff.id} (${ctx.staff.initials}) eligió un PIN que ya usa otra persona.`);
-    throw new HttpError(409, 'Ese PIN ya lo usa otra persona del equipo. Elige otro.');
-  }
+/** Dos personas activas no pueden compartir iniciales: con ellas se ingresa y se firma cada sello. */
+async function exigirInicialesLibres(ctx, iniciales, excluirId = null) {
+  const otro = (await db.staffConIniciales(ctx.db, iniciales)).find((e) => e.id !== excluirId);
+  if (otro) throw new HttpError(409, `Las iniciales ${otro.initials} ya las usa ${otro.name}. Elige otras, por ejemplo con una letra más.`);
 }
 
 async function getEquipo(ctx) {
@@ -609,7 +665,7 @@ async function getEquipo(ctx) {
 
 async function postEquipo(ctx) {
   const datos = validarEmpleado(await leerJson(ctx.request));
-  await verificarPinLibre(ctx, datos.pin);
+  await exigirInicialesLibres(ctx, datos.initials);
   const { hash, salt } = await hashPin(datos.pin);
   const creado = await db.crearStaff(ctx.db, { ...datos, hash, salt, ahoraIso: new Date().toISOString() });
   return json({ staff: db.vistaStaff(creado) }, 201);
@@ -626,11 +682,23 @@ async function patchEquipo(ctx) {
     if (body.role !== 'admin' && body.role !== 'cajero') throw new HttpError(400, "El rol debe ser 'admin' o 'cajero'.");
     cambios.role = body.role;
   }
+  if (body.initials !== undefined) {
+    cambios.initials = normalizarIniciales(body.initials);
+    if (!cambios.initials) throw new HttpError(400, 'Las iniciales deben ser de 1 a 4 letras, por ejemplo DR.');
+  }
+  // Quien vuelve al equipo entra con un PIN nuevo: el viejo pudo quedar en manos de otros.
+  if (cambios.active && !actual.active && body.pin === undefined) {
+    throw new HttpError(400, 'Para reactivar a esta persona escribe un PIN nuevo.');
+  }
   if (body.pin !== undefined) {
     const pin = String(body.pin).trim();
-    if (!pinNuevoValido(pin)) throw new HttpError(400, `El PIN debe tener entre ${PIN_NUEVO_MIN} y 8 dígitos.`);
-    await verificarPinLibre(ctx, pin, id);
+    if (!pinNuevoValido(pin)) throw new HttpError(400, MENSAJE_PIN_NUEVO);
     Object.assign(cambios, await hashPin(pin));
+  }
+  // En una base vieja con iniciales repetidas cada quien sigue entrando con su PIN, pero hay
+  // que corregirlas antes de cambiar un PIN: dos cuentas iguales en todo serían una sola.
+  if (cambios.initials || cambios.hash) {
+    await exigirInicialesLibres(ctx, cambios.initials || actual.initials, id);
   }
   if (!Object.keys(cambios).length) throw new HttpError(400, 'No hay cambios para guardar.');
 
@@ -639,7 +707,7 @@ async function patchEquipo(ctx) {
     if (id === ctx.staff.id) throw new HttpError(409, 'No puedes quitarte el rol de admin ni desactivarte a ti mismo.');
     if ((await db.contarAdminsActivos(ctx.db)) <= 1) throw new HttpError(409, 'Debe quedar al menos un admin activo.');
   }
-  await db.actualizarStaff(ctx.db, id, cambios);
+  await db.actualizarStaff(ctx.db, actual, cambios, await hashEquipo(ctx.request));
   return json({ staff: db.vistaStaff(await db.staffPorId(ctx.db, id)) });
 }
 
@@ -667,6 +735,10 @@ const RUTAS = [
   ['POST', '/api/staff/historias/:id/usar', postUsarHistoria, 'staff'],
   ['GET', '/api/staff/metricas', getMetricas, 'staff'],
   ['GET', '/api/staff/ranking', getRankingStaff, 'staff'],
+  ['POST', '/api/staff/jugadores/:id/borrar', postBorrarJugador, 'admin'],
+  ['POST', '/api/staff/historias/:id/borrar-cuenta', postBorrarCuentaHistoria, 'admin'],
+  ['GET', '/api/staff/datos', getDatos, 'admin'],
+  ['POST', '/api/staff/datos/borrar', postBorrarDatos, 'admin'],
   ['GET', '/api/staff/equipo', getEquipo, 'admin'],
   ['POST', '/api/staff/equipo', postEquipo, 'admin'],
   ['PATCH', '/api/staff/equipo/:id', patchEquipo, 'admin'],
@@ -689,7 +761,7 @@ async function manejarApi(request, env) {
   if (ruta.r.acceso !== 'publico') {
     // Toda escritura exige JSON (lo valida leerJson) y sesión válida.
     ctx.staff = await staffDeSesion(ctx.db, request);
-    if (!ctx.staff) throw new HttpError(401, 'Tu sesión terminó. Ingresa de nuevo con tu PIN.');
+    if (!ctx.staff) throw new HttpError(401, 'Tu sesión terminó. Ingresa de nuevo con tus iniciales y tu PIN.');
     if (ruta.r.acceso === 'admin' && ctx.staff.role !== 'admin') {
       throw new HttpError(403, 'Esta sección es solo para administradores.');
     }

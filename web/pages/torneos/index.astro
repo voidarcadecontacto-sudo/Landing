@@ -1,6 +1,6 @@
 ---
 // /torneos/: el último torneo y cómo enterarse del próximo. Datos: data/torneos.ts.
-// No lleva datos de "Event" para Google: solo se ponen cuando haya un torneo con fecha anunciada.
+// Un torneo con `inicio` (año-mes-día) que no ha pasado sale además como evento para Google.
 import Pagina from '../../components/Pagina.astro';
 import Cabecera from '../../components/Cabecera.astro';
 import BotonWhatsApp from '../../components/BotonWhatsApp.astro';
@@ -12,12 +12,13 @@ import { paquetes } from '../../data/fiestas';
 import { torneos } from '../../data/torneos';
 import { paginas } from '../../data/paginas';
 import { preguntas } from '../../data/preguntas';
+import { nodosEventos } from '../../data/schema';
 
 const [ultimo] = torneos;
 const aviso = '¡Hola Void Arcade! Quiero que me avisen del próximo torneo.';
 ---
 
-<Pagina pagina={paginas.torneos} preguntas={preguntas.torneos}>
+<Pagina pagina={paginas.torneos} preguntas={preguntas.torneos} schema={nodosEventos(torneos, paginas.torneos.ruta)}>
   <Cabecera
     nombre={paginas.torneos.nombre}
     texto={`Hacemos torneos en nuestra sala. El más reciente fue el ${ultimo.nombre}, el ${ultimo.fechas}, con inscripción de ${pesos(ultimo.inscripcion)}. Escríbenos y te avisamos del próximo.`}

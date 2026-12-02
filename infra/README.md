@@ -17,8 +17,9 @@ visitante → CloudFront ─┬─ página   → S3 (sitio)
 |---|---|
 | `datos.yaml` / `web.yaml` | Plantillas de CloudFormation |
 | `publicar.sh` / `borrar.sh` / `comun.sh` | Publicar, borrar la página y API, partes comunes |
-| `revisar.mjs` | Revisa etiquetas, nombres, redirecciones y CSP sin tocar AWS |
+| `revisar.mjs` | Revisa etiquetas, nombres, redirecciones, cabeceras y límites sin tocar AWS |
 | `lambda.mjs`, `base.mjs` | Entrada de la Lambda y base SQLite sobre S3 |
+| `evento.mjs` | Cuenta clics sin abrir la base ([cómo verlos](../README.md#cuántos-clics)) |
 | `local.mjs`, `cloudfront.mjs` | Servidor local con las redirecciones y CSP de `web.yaml` |
 
 ## Probar en local
@@ -63,7 +64,8 @@ La cuenta de AWS tiene otros proyectos. Todo lo de Void Arcade empieza por
 |---|---|---|
 | Bucket S3 de la página: privado, cifrado, solo HTTPS | `void-arcade-<entorno>-sitio-<cuenta>` | `sitio` |
 | Lambda y su rol de IAM | `void-arcade-<entorno>-api` | `api` |
-| Registros (30 días) | `/aws/lambda/void-arcade-<entorno>-api` | `api` |
+| Registros de la Lambda: errores y clics (30 días) | `/aws/lambda/void-arcade-<entorno>-api` | `api` |
+| Registros de acceso de la API (30 días) | `/aws/vendedlogs/void-arcade-<entorno>-acceso` | `api` |
 | API Gateway (HTTP API) | `void-arcade-<entorno>-api` | `api` |
 | Distribución de CloudFront | comentario `void-arcade-<entorno>-cdn` | `cdn` |
 | Funciones de CloudFront | `void-arcade-<entorno>-rutas` y `-ip` | `cdn` |
@@ -92,7 +94,19 @@ No hay cuota fija: solo se paga lo que se usa. Cálculo de ejemplo en `us-east-1
 | **Total** | **menos de USD 1** |
 
 Las capas gratis son de toda la cuenta: si los otros proyectos ya las gastan, el valor sube un poco.
-API Gateway limita la API a 20 peticiones por segundo (10 en la parte pública).
+
+**Límites de la API.** Cada parte tiene su tope en API Gateway, así un abuso en lo público no frena el
+panel. No cuestan nada y al pasarse responden 429:
+
+| Ruta | Por segundo | Pico |
+|---|---|---|
+| `/api/staff/*` (panel) | 15 | 30 |
+| `/api/pase/*` (consultas públicas) | 10 | 20 |
+| `POST /api/evento` (clics) | 5 | 10 |
+| Lo demás | 2 | 5 |
+
+Son de toda la API, no por persona: alguien que ataque directo `/api/staff/*` sí puede frenar el panel
+mientras dure. Cortar por persona exige WAF, que tiene cuota fija.
 
 **Alerta de gasto.** Publica una vez con `CORREO_PRESUPUESTO=tu@correo ./infra/publicar.sh prod`.
 Avisa al pasar de USD 2,50 o si se proyecta pasar de USD 5. Cuenta todo lo que tenga
@@ -131,6 +145,25 @@ para volver a publicar. Mira la causa en CloudFormation → Events. El de `-dato
 borra en ese estado, cuando todavía no tiene nada.
 
 Mientras no haya dominio, CloudFront manda `X-Robots-Tag: noindex`: Google no muestra esa URL.
+
+## Registros de acceso
+
+Una línea por petición a la API: hora, método, ruta (`ANY /api/staff/{proxy+}`, sin la dirección
+completa), resultado y demora. Sin IP ni datos de clientes. Para ver si alguien está abusando:
+CloudWatch → Logs Insights → `/aws/vendedlogs/void-arcade-prod-acceso`:
+
+```
+stats count(*) as total by ruta, estado
+| sort total desc
+```
+
+Muchos `401` en `/api/staff` son PIN o sesiones rechazados; los `429`, peticiones frenadas.
+
+Quien publica necesita permiso para activar registros (un administrador ya lo tiene):
+`logs:CreateLogDelivery`, `GetLogDelivery`, `UpdateLogDelivery`, `DeleteLogDelivery`,
+`ListLogDeliveries`, `PutResourcePolicy`, `DescribeResourcePolicies` y `DescribeLogGroups`. AWS agrega
+sola la política que deja escribir a `delivery.logs.amazonaws.com`; no es de Void Arcade ni lleva
+etiquetas.
 
 ## Borrar
 
@@ -185,8 +218,8 @@ Para volver atrás: `DOMINIO= ./infra/publicar.sh prod` y el DNS como estaba.
 
 **Mientras el dominio siga en Cloudflare**, esa página puede usar la API de AWS si se construye con
 `PUBLIC_API_PASE=https://<xxxx>.cloudfront.net` y se agrega esa dirección a `connect-src` en
-`public/_headers`. La API solo acepta consultas públicas (`/api/pase/*`) desde `voidarcadecy.com` y
-`www`. El panel del equipo funciona solo en la URL de CloudFront.
+`public/_headers` y en `CabecerasSitio` de `web.yaml` (deben quedar iguales). La API solo acepta
+consultas públicas (`/api/pase/*`) desde `voidarcadecy.com` y `www`. El panel del equipo funciona solo en la URL de CloudFront.
 
 ## Límites
 
@@ -194,5 +227,7 @@ Para volver atrás: `DOMINIO= ./infra/publicar.sh prod` y el DNS como estaba.
   segundo, toca pasar a una base de datos de verdad.
 - El límite de 30 consultas públicas por minuto por red es por instancia de Lambda.
 - Los errores 403 de la API llegan como 422 (CloudFront usa el 403 para la página 404).
-- Si cambias una redirección o una CSP, cámbiala en `web.yaml` y en `public/` (`_redirects`,
+- Una ruta nueva en `RouteSettings` de `web.yaml` va también en `DependsOn` de la etapa. Si no, falla
+  la publicación y su reversa.
+- Si cambias una redirección, una CSP o HSTS, cámbiala en `web.yaml` y en `public/` (`_redirects`,
   `_headers`). Una página nueva va en `CARPETAS` de `web.yaml`. `--revisar` avisa si falta algo.

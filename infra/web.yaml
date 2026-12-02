@@ -98,6 +98,19 @@ Resources:
         - { Key: Environment, Value: !Ref Entorno }
         - { Key: Component, Value: api }
         - { Key: ManagedBy, Value: cloudformation }
+  # Una linea por peticion a la API: hora, ruta, resultado y demora. Sin IP, sin la direccion
+  # completa y sin datos de clientes. El prefijo /aws/vendedlogs/ es el que AWS recomienda
+  # para que el permiso de escritura de API Gateway no crezca en la cuenta.
+  RegistrosAcceso:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/vendedlogs/void-arcade-${Entorno}-acceso'
+      RetentionInDays: 30
+      Tags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: api }
+        - { Key: ManagedBy, Value: cloudformation }
   Funcion:
     Type: AWS::Lambda::Function
     Properties:
@@ -135,20 +148,36 @@ Resources:
   RutaPublica:
     Type: AWS::ApiGatewayV2::Route
     Properties: { ApiId: !Ref Api, RouteKey: 'ANY /api/pase/{proxy+}', Target: !Sub 'integrations/${Integracion}' }
+  RutaStaff:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: 'ANY /api/staff/{proxy+}', Target: !Sub 'integrations/${Integracion}' }
+  RutaEvento:
+    Type: AWS::ApiGatewayV2::Route
+    Properties: { ApiId: !Ref Api, RouteKey: 'POST /api/evento', Target: !Sub 'integrations/${Integracion}' }
   RutaResto:
     Type: AWS::ApiGatewayV2::Route
     Properties: { ApiId: !Ref Api, RouteKey: 'ANY /api/{proxy+}', Target: !Sub 'integrations/${Integracion}' }
   Etapa: # sus etiquetas llegan por las del stack (--tags)
     Type: AWS::ApiGatewayV2::Stage
-    DependsOn: [RutaPublica, RutaResto]
+    # Toda ruta de RouteSettings va en DependsOn: si la etapa se actualiza antes de que la ruta
+    # exista, falla el cambio y tambien su reversa. infra/revisar.mjs lo comprueba.
+    DependsOn: [RutaPublica, RutaStaff, RutaEvento, RutaResto]
     Properties:
       ApiId: !Ref Api
       StageName: $default
       AutoDeploy: true
-      DefaultRouteSettings: { ThrottlingRateLimit: 20, ThrottlingBurstLimit: 40 }
-      # Tope aparte para lo publico: un abuso aqui no frena el panel del equipo.
+      # Cada ruta con su tope: un abuso en lo publico no frena el panel del equipo.
+      # El general es mayor que la suma de todos, para que nunca sea el que corta.
+      DefaultRouteSettings: { ThrottlingRateLimit: 40, ThrottlingBurstLimit: 80 }
       RouteSettings:
+        'ANY /api/staff/{proxy+}': { ThrottlingRateLimit: 15, ThrottlingBurstLimit: 30 }
         'ANY /api/pase/{proxy+}': { ThrottlingRateLimit: 10, ThrottlingBurstLimit: 20 }
+        'POST /api/evento': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }
+        'ANY /api/{proxy+}': { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 5 }
+      AccessLogSettings:
+        # Ref da el nombre del grupo; GetAtt Arn le agrega ":*", que no es el formato de la etapa.
+        DestinationArn: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:${RegistrosAcceso}'
+        Format: '{"id":"$context.requestId","hora":"$context.requestTime","metodo":"$context.httpMethod","ruta":"$context.routeKey","estado":"$context.status","ms":"$context.responseLatency","error":"$context.error.message"}'
   Permiso:
     Type: AWS::Lambda::Permission
     Properties:
@@ -171,22 +200,24 @@ Resources:
       FunctionCode: !Sub |
         // Mismas reglas que public/_redirects (infra/revisar.mjs comprueba que coincidan).
         var DOMINIO = '${Dominio}';
+        // Atajo que puede cambiar de destino (302).
+        var ATAJOS = { '/links': '/enlaces/', '/links/': '/enlaces/' };
+        // Los PDF viejos ya no existen (301).
         var VIEJAS = {
-          '/links': '/enlaces/',
-          '/links/': '/enlaces/',
           '/docs/menu-completo.pdf': '/#menu',
           '/docs/menu-comidas.pdf': '/#menu',
           '/docs/menu-juegos.pdf': '/#tarifas',
           '/docs/fiestas-eventos.pdf': '/fiestas/'
         };
-        var CARPETAS = ['/menu', '/simulador', '/fiestas', '/torneos', '/enlaces', '/pase', '/staff'];
+        var CARPETAS = ['/menu', '/simulador', '/fiestas', '/torneos', '/enlaces', '/pase', '/privacidad', '/staff'];
         function ir(codigo, destino) {
           return { statusCode: codigo, headers: { location: { value: destino } } };
         }
         function handler(event) {
           var r = event.request, u = r.uri, q = r.rawQueryString();
           q = q ? '?' + q : '';
-          if (VIEJAS[u]) return ir(302, VIEJAS[u]);
+          if (ATAJOS[u]) return ir(302, ATAJOS[u]);
+          if (VIEJAS[u]) return ir(301, VIEJAS[u]);
           if (CARPETAS.indexOf(u) >= 0) u += '/';
           // Con dominio propio, www y la URL de CloudFront llevan a la direccion oficial.
           if (DOMINIO && r.headers.host.value !== DOMINIO) return ir(301, 'https://' + DOMINIO + u + q);

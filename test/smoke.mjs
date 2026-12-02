@@ -10,6 +10,7 @@
 // Clave de setup: env SETUP_KEY (por defecto "clave-smoke").
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const BASE = (process.argv[2] || process.env.BASE_URL || 'http://127.0.0.1:8790').replace(/\/$/, '');
 const SETUP_KEY = process.env.SETUP_KEY || 'clave-smoke';
@@ -52,9 +53,12 @@ async function api(metodo, ruta, { body, cookie, dia, hora = '15:00', json = tru
     data = texto;
   }
   const setCookie = res.headers.getSetCookie?.() || [];
-  const sesion = setCookie.map((c) => /^void_staff=([^;]*)/.exec(c)).find(Boolean);
-  return { status: res.status, data, texto, cookie: sesion ? `void_staff=${sesion[1]}` : null, headers: res.headers };
+  const galleta = (nombre) => setCookie.map((c) => new RegExp(`^${nombre}=[^;]*`).exec(c)?.[0]).find(Boolean) || null;
+  // `cookie` es la sesión; `equipo`, la marca de aparato conocido.
+  return { status: res.status, data, texto, cookie: galleta('void_staff'), equipo: galleta('void_equipo'), setCookie, headers: res.headers };
 }
+
+const entrar = (initials, pin, opciones = {}) => api('POST', '/api/staff/login', { ...opciones, body: { initials, pin } });
 
 function esperar(r, status, contexto) {
   assert.equal(r.status, status, `${contexto}: esperaba ${status} y llegó ${r.status} → ${r.texto}`);
@@ -89,56 +93,68 @@ async function main() {
 
   // ── Setup del primer admin ──
   esperar(
-    await api('POST', '/api/staff/setup', { body: { setupKey: 'mala', name: 'Admin Prueba', initials: 'AP', pin: '135790' } }),
-    403,
-    'setup con clave mala',
+    await api('POST', '/api/staff/setup', { body: { setupKey: SETUP_KEY, name: 'Admin Prueba', initials: 'AP', pin: '123456' } }),
+    400,
+    'setup con PIN débil',
   );
+  // Un anónimo no puede frenar la creación del primer admin, aunque insista desde la misma red.
+  for (let i = 0; i < 40; i++) {
+    esperar(
+      await api('POST', '/api/staff/setup', { body: { setupKey: 'mala', name: 'Admin Prueba', initials: 'AP', pin: '847305' } }),
+      403,
+      'setup con clave mala',
+    );
+  }
   const setup = await api('POST', '/api/staff/setup', {
-    body: { setupKey: SETUP_KEY, name: 'Admin Prueba', initials: 'ap', pin: '135790' },
+    body: { setupKey: SETUP_KEY, name: 'Admin Prueba', initials: 'ap', pin: '847305' },
   });
   esperar(setup, 201, 'setup (¿la base local está vacía y SETUP_KEY coincide?)');
   assert.equal(setup.data.staff.role, 'admin');
   assert.equal(setup.data.staff.initials, 'AP');
   assert.ok(setup.cookie, 'setup debe dejar la sesión iniciada');
-  const cookieSetup = setup.headers.get('set-cookie');
-  assert.match(cookieSetup, /HttpOnly/);
-  assert.match(cookieSetup, /Secure/);
-  assert.match(cookieSetup, /SameSite=Strict/);
+  assert.equal(setup.setCookie.length, 2, 'sesión y aparato conocido');
+  for (const c of setup.setCookie) for (const marca of [/HttpOnly/, /Secure/, /SameSite=Strict/]) assert.match(c, marca);
+  assert.match(setup.setCookie.find((c) => c.startsWith('void_equipo=')), /Path=\/api\/staff;/);
   esperar(
     await api('POST', '/api/staff/setup', { body: { setupKey: SETUP_KEY, name: 'Otro', initials: 'OT', pin: '999999' } }),
     409,
     'segundo setup',
   );
-  paso('setup del primer admin (clave mala 403, segundo setup 409, cookie segura)');
+  paso('setup del primer admin (PIN débil 400, 40 claves malas no lo frenan, segundo setup 409, cookie segura)');
 
-  // ── Login por PIN ──
-  const login = await api('POST', '/api/staff/login', { body: { pin: '135790' } });
-  esperar(login, 200, 'login admin');
+  // ── Login con iniciales + PIN ──
+  const login = await entrar(' ap ', '847305');
+  esperar(login, 200, 'login admin (iniciales sin distinguir mayúsculas)');
+  esperar(await api('POST', '/api/staff/login', { body: { pin: '847305' } }), 400, 'login sin iniciales');
+  esperar(await entrar({ toString: 1 }, '847305'), 400, 'iniciales que no son texto');
   const admin = login.cookie;
   assert.ok(admin);
   const me = esperar(await api('GET', '/api/staff/me', { cookie: admin }), 200, 'me admin');
   assert.equal(me.staff.role, 'admin');
   esperar(
-    await api('POST', '/api/staff/login', { body: { pin: '135790' }, json: false }),
+    await api('POST', '/api/staff/login', { body: { initials: 'AP', pin: '847305' }, json: false }),
     400,
     'login sin Content-Type JSON',
   );
-  paso('login por PIN y exigencia de Content-Type JSON');
+  paso('login con iniciales + PIN y exigencia de Content-Type JSON');
 
   // ── Equipo: crear cajero ──
   const cajeroNuevo = esperar(
     await api('POST', '/api/staff/equipo', {
       cookie: admin,
-      body: { name: 'Cajero Prueba', initials: 'CP', role: 'cajero', pin: '246810' },
+      body: { name: 'Cajero Prueba', initials: 'CP', role: 'cajero', pin: '580274' },
     }),
     201,
     'crear cajero',
   );
   esperar(
-    await api('POST', '/api/staff/equipo', { cookie: admin, body: { name: 'Repetido', initials: 'RP', role: 'cajero', pin: '246810' } }),
+    await api('POST', '/api/staff/equipo', { cookie: admin, body: { name: 'Repetido', initials: 'cp', role: 'cajero', pin: '907153' } }),
     409,
-    'PIN repetido',
+    'iniciales repetidas',
   );
+  for (const pin of ['111111', '654321', '031290', '19901203']) {
+    esperar(await api('POST', '/api/staff/equipo', { cookie: admin, body: { name: 'Débil', initials: 'DB', role: 'cajero', pin } }), 400, `PIN débil ${pin}`);
+  }
   esperar(
     await api('POST', '/api/staff/equipo', { cookie: admin, body: { name: 'Corto', initials: 'CO', role: 'cajero', pin: '12' } }),
     400,
@@ -149,20 +165,28 @@ async function main() {
     400,
     'PIN nuevo de 4 dígitos (los nuevos piden mínimo 6)',
   );
-  const cajero = (await api('POST', '/api/staff/login', { body: { pin: '246810' } })).cookie;
+  esperar(await entrar('AP', '580274', { ip: '10.0.0.1' }), 401, 'el PIN de otra persona no sirve con estas iniciales');
+  const cajero = (await entrar('CP', '580274')).cookie;
   assert.ok(cajero, 'login cajero');
-  esperar(await api('GET', '/api/staff/equipo', { cookie: cajero }), 403, 'cajero en ruta de admin');
+  // Todas las rutas de admin, leídas del código: una nueva queda cubierta sola.
+  const rutasAdmin = [...readFileSync(new URL('../api/worker.js', import.meta.url), 'utf8').matchAll(/\['(\w+)', '([^']+)', \w+, 'admin'\]/g)];
+  assert.ok(rutasAdmin.length >= 7, `rutas de admin encontradas: ${rutasAdmin.length}`);
+  for (const [, metodo, ruta] of rutasAdmin) {
+    const url = ruta.replace(':id', '1');
+    esperar(await api(metodo, url, { cookie: cajero }), 403, `cajero en ${metodo} ${url}`);
+    esperar(await api(metodo, url), 401, `sin sesión en ${metodo} ${url}`);
+  }
   const equipo = esperar(await api('GET', '/api/staff/equipo', { cookie: admin }), 200, 'listar equipo');
   assert.equal(equipo.equipo.length, 2);
   assert.ok(!JSON.stringify(equipo).includes('pin'), 'el equipo no expone PIN ni hash');
-  paso('crear cajero (PIN repetido 409, rutas de admin 403 para cajero)');
+  paso(`crear cajero (iniciales repetidas 409, PIN débil 400, ${rutasAdmin.length} rutas de admin 403 para cajero)`);
 
   // ── Jugadores ──
   const ana = esperar(
     await api('POST', '/api/staff/jugadores', {
       cookie: cajero,
       dia: D0,
-      body: { name: 'Ana Prueba Torres', phone: '+57 300 000 0001', ig: '@Ana.Prueba_Smoke', isMinor: false },
+      body: { name: 'Ana Prueba Torres', phone: '+57 300 000 0001', ig: '@Ana.Prueba_Smoke', isMinor: false, consent: true },
     }),
     201,
     'crear adulto',
@@ -171,11 +195,18 @@ async function main() {
   assert.equal(ana.player.ig, 'ana.prueba_smoke');
   assert.match(ana.player.code, /^V-\d{4}$/);
   assert.equal(ana.card.seq, 1);
+  assert.equal(ana.player.consentAt.slice(0, 10), D0, 'guarda la fecha de la autorización');
+  assert.equal(ana.player.consentBy, 'CP', 'y quién la registró');
+  for (const [cuerpo, quien] of [[{ phone: '3000000009' }, /jugador/], [{ phone: '3000000009', consent: 'true' }, /jugador/], [{ isMinor: true }, /acudiente/]]) {
+    const sin = await api('POST', '/api/staff/jugadores', { cookie: cajero, body: { name: 'Sin Permiso', ...cuerpo } });
+    esperar(sin, 400, 'alta sin autorización');
+    assert.match(sin.data.error, quien);
+  }
   assert.equal(ana.card.expiresAt, sumarDias(D0, 30));
   const anaId = ana.player.id;
 
   const menor = esperar(
-    await api('POST', '/api/staff/jugadores', { cookie: cajero, dia: D0, body: { name: 'Menor Prueba', isMinor: true } }),
+    await api('POST', '/api/staff/jugadores', { cookie: cajero, dia: D0, body: { name: 'Menor Prueba', isMinor: true, consent: true } }),
     201,
     'crear menor',
   );
@@ -191,7 +222,7 @@ async function main() {
   );
   esperar(await api('POST', '/api/staff/jugadores', { cookie: cajero, body: { name: 'Sin Datos' } }), 400, 'adulto sin teléfono ni ig');
   const dup = esperar(
-    await api('POST', '/api/staff/jugadores', { cookie: cajero, body: { name: 'Duplicado', phone: '3000000001' } }),
+    await api('POST', '/api/staff/jugadores', { cookie: cajero, body: { name: 'Duplicado', phone: '3000000001', consent: true } }),
     409,
     'teléfono duplicado',
   );
@@ -207,7 +238,7 @@ async function main() {
   assert.equal(busqCod.jugadores[0].id, menorId);
   const busqTel = esperar(await api('GET', '/api/staff/jugadores?q=300%20000%200001', { cookie: cajero }), 200, 'buscar por teléfono');
   assert.ok(busqTel.jugadores.some((j) => j.id === anaId));
-  paso(`crear jugadores: adulto ${ana.player.code} con teléfono + ig, menor ${menorCode} sin ig; duplicados 409`);
+  paso(`crear jugadores: adulto ${ana.player.code} con teléfono + ig, menor ${menorCode} sin ig; duplicados 409; sin autorización 400`);
 
   // ── Sellos: máximo 2 por visita y máximo 3 de horas ──
   let d = esperar(
@@ -324,13 +355,20 @@ async function main() {
   assert.match(canjeMenor.data.error, /no es acumulable/);
   esperar(await api('POST', '/api/staff/canjes', { cookie: cajero, dia: sumarDias(H, 1), body: { playerId: menorId, tier: 3 } }), 200, 'canje del menor al día siguiente');
 
-  // Cuenta de IG que no es jugador registrado
+  // Cuenta de IG que no es jugador registrado: sin su autorización no se guarda
+  for (const consent of [undefined, false, 'true']) {
+    const sin = await api('POST', '/api/staff/historias', {
+      cookie: cajero, dia: H, hora: '18:00', body: { ig: '@visitante.smoke', station: 'Simulador', paidHourConfirmed: true, consent },
+    });
+    esperar(sin, 400, 'historia sin pase ni autorización');
+    assert.match(sin.data.error, /autoriza/);
+  }
   const hv = esperar(
     await api('POST', '/api/staff/historias', {
       cookie: cajero,
       dia: H,
       hora: '18:00',
-      body: { ig: '@visitante.smoke', station: 'Simulador', paidHourConfirmed: true, firstVisit: true },
+      body: { ig: '@visitante.smoke', station: 'Simulador', paidHourConfirmed: true, firstVisit: true, consent: true },
     }),
     201,
     'historia de visitante',
@@ -339,7 +377,7 @@ async function main() {
   assert.equal(hv.player, null);
   const lista = esperar(await api('GET', `/api/staff/historias?desde=${H}&hasta=${H}`, { cookie: cajero, dia: H }), 200, 'registro de historias');
   assert.equal(lista.historias.length, 3);
-  paso('historias: hora pagada obligatoria, 1 por semana, estación con force, menor sin ig, no acumulable');
+  paso('historias: hora pagada obligatoria, autorización si no hay pase, 1 por semana, estación con force, menor sin ig, no acumulable');
 
   // ── Marcar hora gratis usada ──
   const u1 = esperar(await api('POST', `/api/staff/historias/${h1.story.id}/usar`, { cookie: cajero, dia: sumarDias(H, 2) }), 200, 'usar hora');
@@ -391,7 +429,12 @@ async function main() {
     assert.ok(!c.texto.includes('Torres'), 'la consulta no devuelve el nombre completo');
   }
   const cAna = (await api('POST', '/api/pase/consulta', { dia: hoyC, body: { q: '3000000001' } })).data;
-  assert.match(cAna.card.issuedAt, /^\d{4}-\d{2}-\d{2}$/, 'issuedAt público solo con la fecha');
+  // Ninguna fecha de sellos, visitas ni historias: solo el vencimiento de la tarjeta y la temporada.
+  assert.deepEqual(cAna.card.stamps, [{ kind: 'horas' }]);
+  assert.deepEqual(Object.keys(cAna.card).sort(), ['comida', 'expiresAt', 'horas', 'missing', 'prize3', 'prize5', 'seq', 'stamps', 'status', 'total']);
+  assert.deepEqual(Object.keys(cAna.storyThisWeek).sort(), ['rewardPending', 'used']);
+  const fechas = JSON.stringify(cAna).match(/\d{4}-\d{2}-\d{2}/g);
+  assert.deepEqual(fechas, [cAna.card.expiresAt, prog.start, prog.end], 'fechas en la consulta pública');
   // GET solo acepta el código de tarjeta (enlaces compartidos); teléfono e ig van por POST
   const porGet = esperar(await api('GET', `/api/pase/consulta?q=${encodeURIComponent(ana.player.code)}`, { dia: hoyC }), 200, 'consulta GET por código');
   assert.equal(porGet.code, ana.player.code);
@@ -417,6 +460,8 @@ async function main() {
   assert.equal(rk.top[0].pos, 1);
   assert.ok(!JSON.stringify(rk).includes('Ana Prueba'), 'el ranking público no muestra nombres reales');
   assert.ok(!JSON.stringify(rk).includes('Menor Prueba'));
+  assert.ok(!JSON.stringify(rk).includes(menorCode), 'el ranking no muestra el código de un menor');
+  assert.ok(rk.top.some((f) => f.alias === `Jugador ${menorCode.slice(0, -2)}**`));
   const rks = esperar(await api('GET', '/api/staff/ranking', { cookie: cajero, dia: hoyC }), 200, 'ranking staff');
   assert.equal(rks.ranking[0].name, 'Ana Prueba Torres');
   assert.equal(rks.ranking[0].stamps, 6);
@@ -446,7 +491,7 @@ async function main() {
 
   // ── Vencimiento a 30 días ──
   const pedro = esperar(
-    await api('POST', '/api/staff/jugadores', { cookie: cajero, dia: D0, body: { name: 'Pedro Prueba', phone: '3000000002' } }),
+    await api('POST', '/api/staff/jugadores', { cookie: cajero, dia: D0, body: { name: 'Pedro Prueba', phone: '3000000002', consent: true } }),
     201,
     'crear jugador para vencimiento',
   );
@@ -472,7 +517,7 @@ async function main() {
   const antes = await api('POST', '/api/staff/historias', {
     cookie: cajero,
     dia: sumarDias(prog.start, -1),
-    body: { ig: '@otra.cuenta', station: 'PC-9', paidHourConfirmed: true },
+    body: { ig: '@otra.cuenta', station: 'PC-9', paidHourConfirmed: true, consent: true },
   });
   esperar(antes, 409, 'historia antes de la temporada');
   const tarde = sumarDias(prog.end, 1);
@@ -487,7 +532,7 @@ async function main() {
   const RD = sumarDias(H, 4);
   const RD2 = sumarDias(H, 5);
   const carrera = esperar(
-    await api('POST', '/api/staff/jugadores', { cookie: cajero, dia: RD, body: { name: 'Carrera Sellos', phone: '3000000003' } }),
+    await api('POST', '/api/staff/jugadores', { cookie: cajero, dia: RD, body: { name: 'Carrera Sellos', phone: '3000000003', consent: true } }),
     201,
     'crear jugador para carrera',
   );
@@ -513,19 +558,19 @@ async function main() {
       cookie: cajero,
       dia: RD,
       hora: `1${i}:00`,
-      body: { ig: '@carrera.smoke', station: `PC GAMER ${i + 1}`, paidHourConfirmed: true },
+      body: { ig: '@carrera.smoke', station: `PC GAMER ${i + 1}`, paidHourConfirmed: true, consent: true },
     }),
   );
   assert.equal(rs.filter((r) => r.status === 201).length, 1, `5 historias a la vez de la misma cuenta: solo 1 (llegaron ${rs.map((r) => r.status)})`);
 
   // La misma estación escrita distinto cuenta como la misma (regla de 4 horas)
   esperar(
-    await api('POST', '/api/staff/historias', { cookie: cajero, dia: RD, hora: '18:59', body: { ig: '@est.uno', station: 'PS5 1', paidHourConfirmed: true } }),
+    await api('POST', '/api/staff/historias', { cookie: cajero, dia: RD, hora: '18:59', body: { ig: '@est.uno', station: 'PS5 1', paidHourConfirmed: true, consent: true } }),
     201,
     'historia en PS5 1',
   );
   const otraForma = await api('POST', '/api/staff/historias', {
-    cookie: cajero, dia: RD, hora: '19:01', body: { ig: '@est.dos', station: 'ps5-1', paidHourConfirmed: true },
+    cookie: cajero, dia: RD, hora: '19:01', body: { ig: '@est.dos', station: 'ps5-1', paidHourConfirmed: true, consent: true },
   });
   esperar(otraForma, 409, 'ps5-1 es la misma estación que PS5 1');
   assert.equal(otraForma.data.requiresForce, true);
@@ -533,7 +578,7 @@ async function main() {
   // Canje y historia del mismo jugador el mismo día, a la vez: solo uno de los dos
   for (let k = 0; k < 3; k++) {
     const pj = esperar(
-      await api('POST', '/api/staff/jugadores', { cookie: cajero, dia: RD, body: { name: `Carrera Canje ${k}`, ig: `@canje${k}.smoke` } }),
+      await api('POST', '/api/staff/jugadores', { cookie: cajero, dia: RD, body: { name: `Carrera Canje ${k}`, ig: `@canje${k}.smoke`, consent: true } }),
       201,
       'jugador para canje vs historia',
     );
@@ -549,7 +594,24 @@ async function main() {
     const ok = [rc.status === 200, rh.status === 201].filter(Boolean).length;
     assert.equal(ok, 1, `canje y historia el mismo día: exactamente uno (canje ${rc.status}, historia ${rh.status})`);
   }
-  paso('concurrencia: 2 sellos por visita, 3 de horas, 1 historia por semana y canje/historia no acumulables, aun en paralelo');
+  // El mismo canje a la vez desde dos cajas (o un reintento): se entrega un solo premio
+  const doble = esperar(
+    await api('POST', '/api/staff/jugadores', { cookie: cajero, dia: D0, body: { name: 'Doble Canje', ig: '@doble.smoke', consent: true } }),
+    201,
+    'jugador para canje contra canje',
+  ).player.id;
+  for (const [dia, kind, count] of [[D0, 'comida', 2], [D1, 'comida', 2], [D2, 'horas', 1]]) {
+    esperar(await api('POST', '/api/staff/sellos', { cookie: cajero, dia, body: { playerId: doble, kind, count } }), 200, 'sellos para canje doble');
+  }
+  for (const tier of [3, 5]) {
+    rs = await paralelo(6, (i) => api('POST', '/api/staff/canjes', { cookie: i % 2 ? admin : cajero, dia: D3, body: { playerId: doble, tier } }));
+    assert.deepEqual(rs.map((r) => r.status).sort(), [200, 409, 409, 409, 409, 409], `6 canjes de ${tier} a la vez: solo 1`);
+  }
+  const detD = esperar(await api('GET', `/api/staff/jugadores/${doble}`, { cookie: cajero, dia: D3 }), 200, 'detalle tras canjes a la vez');
+  assert.deepEqual(detD.redemptions.map((x) => x.tier), [3, 5]);
+  assert.deepEqual(detD.cards.map((c) => c.status), ['completada', 'activa'], 'una sola tarjeta nueva');
+
+  paso('concurrencia: 2 sellos por visita, 3 de horas, 1 historia por semana y canje/historia no acumulables, 1 premio por canje repetido, aun en paralelo');
 
   // ── Límites de uso ──
   rs = await paralelo(35, () => api('POST', '/api/pase/consulta', { ip: '10.9.9.9', body: { q: ana.player.code } }));
@@ -558,15 +620,56 @@ async function main() {
     assert.ok(rs.some((r) => r.status === 429), 'la consulta pública tiene límite por red');
     assert.ok(rs.filter((r) => r.status === 200).length <= 30);
   }
-  rs = await paralelo(20, (i) => api('POST', '/api/staff/login', { ip: '10.3.3.3', body: { pin: `2${String(i).padStart(2, '0')}000` } }));
-  assert.ok(rs.filter((r) => r.status === 401).length <= 5, `en paralelo, máximo 5 PIN probados por red (llegaron ${rs.filter((r) => r.status === 401).length})`);
-  for (const suf of [1, 2]) {
-    for (let i = 0; i < (suf === 1 ? 3 : 2); i++) {
-      esperar(await api('POST', '/api/staff/login', { ip: `2001:db8:7:7::${suf}`, body: { pin: '000000' } }), 401, 'PIN malo IPv6');
-    }
+  paso('límite de consultas públicas por red');
+
+  // ── Intentos de ingreso ──
+  // Caja: aparato donde el cajero ya entró. Está en la MISMA red que el atacante.
+  const RED = '10.3.3.3';
+  const caja = await entrar('CP', '580274', { ip: RED });
+  esperar(caja, 200, 'primer ingreso en la caja');
+  const conCaja = { ip: RED, cookie: caja.equipo };
+  rs = await paralelo(20, (i) => entrar('CP', `2${String(i).padStart(2, '0')}000`, { ip: RED }));
+  assert.equal(rs.filter((r) => r.status === 401).length, 5, `en paralelo, 5 PIN probados por red (llegaron ${rs.map((r) => r.status)})`);
+  esperar(await entrar('CP', '580274', { ip: RED }), 429, 'desde esa red, un aparato desconocido queda frenado aun con el PIN correcto');
+  esperar(await entrar('CP', '580274', { ip: RED, cookie: 'void_equipo=inventada' }), 429, 'una cookie inventada no es un aparato conocido');
+  const otraVez = await entrar('CP', '580274', conCaja);
+  esperar(otraVez, 200, 'la caja entra aunque un cliente del mismo wifi haya bloqueado la red con esas iniciales');
+  assert.equal(otraVez.equipo, caja.equipo, 'el aparato conserva su marca');
+
+  // Liberar solo el intento que salió bien: un cajero no puede alternar su PIN para probar el del admin.
+  let probados = 0;
+  for (let i = 0; i < 8; i++) {
+    const r = await entrar('AP', `81${i}402`, conCaja);
+    if (r.status === 401) probados += 1;
+    else esperar(r, 429, 'tope sobre la cuenta del admin');
+    esperar(await entrar('CP', '580274', conCaja), 200, 'el cajero entra con su PIN entre un intento y otro');
   }
-  esperar(await api('POST', '/api/staff/login', { ip: '2001:db8:7:7::3', body: { pin: '000000' } }), 429, 'el bloqueo cubre todo el /64');
-  paso('límites: consulta pública por red, 5 PIN por red aun en paralelo, IPv6 agrupada por /64');
+  assert.equal(probados, 5, 'desde la caja, 5 intentos sobre la cuenta de otra persona aunque acierte la propia');
+  // Sacar muchos aparatos propios tampoco da más intentos sobre la cuenta ajena.
+  const otroAparato = await entrar('CP', '580274', { ip: '10.4.4.4' });
+  esperar(await entrar('AP', '810402', { ip: '10.4.4.4', cookie: otroAparato.equipo }), 429, 'otro aparato del cajero comparte el tope');
+  // Y el admin, en el aparato donde ya entró, no se entera.
+  const deAdmin = { ip: RED, cookie: setup.equipo };
+  esperar(await entrar('AP', '847305', deAdmin), 200, 'el admin entra desde su aparato');
+  // Equivocarse muchas veces en un aparato conocido frena esa cuenta ahí, no a los demás.
+  for (let i = 0; i < 5; i++) esperar(await entrar('AP', '000000', deAdmin), 401, 'PIN malo en aparato conocido');
+  esperar(await entrar('AP', '847305', deAdmin), 429, 'aparato conocido tras 5 fallos en la misma cuenta');
+  esperar(await entrar('CP', '580274', conCaja), 200, 'la caja sigue igual');
+
+  // IPv6: el tope cubre todo el /64
+  for (const suf of [1, 1, 1, 2, 2]) esperar(await entrar('ZZ', '000000', { ip: `2001:db8:7:7::${suf}` }), 401, 'cuenta inexistente: mismo mensaje');
+  esperar(await entrar('ZZ', '000000', { ip: '2001:db8:7:7::3' }), 429, 'el bloqueo cubre todo el /64');
+
+  // Freno global: rotando direcciones e iniciales se llega a 30 fallos y se pausan los aparatos nuevos
+  const fallos = [];
+  for (let i = 0; i < 40; i++) fallos.push((await entrar(`Q${String.fromCharCode(65 + (i % 20))}`, '000000', { ip: `10.20.${i}.1` })).status);
+  const hasta = fallos.indexOf(429);
+  // Ya había 5 (RED) + 1 (PIN ajeno al inicio) + 5 (IPv6).
+  assert.equal(hasta, 30 - 11, `el freno global entra a los 30 fallos (${fallos})`);
+  assert.ok(fallos.slice(hasta).every((x) => x === 429));
+  esperar(await entrar('CP', '580274', { ip: '10.77.0.1' }), 429, 'aparato nuevo con el freno global puesto');
+  esperar(await entrar('CP', '580274', conCaja), 200, 'con el freno global puesto, la caja entra');
+  paso('ingreso: aparato conocido inmune al wifi y al freno global, 5 por red, /64, 30 en total, sin alternar cuentas');
 
   // ── Editar jugador ──
   const ed = esperar(
@@ -581,26 +684,79 @@ async function main() {
   esperar(await api('GET', '/api/staff/jugadores/99999', { cookie: cajero }), 404, 'jugador inexistente');
   paso('editar jugador (duplicados 409, menores sin ig)');
 
+  // ── Borrado de datos personales ──
+  const borrarAna = (confirm) => api('POST', `/api/staff/jugadores/${anaId}/borrar`, { cookie: admin, dia: hoyC, body: { confirm } });
+  esperar(await borrarAna(menorCode), 400, 'borrar con el código de otro');
+  const mAntes = esperar(await api('GET', `/api/staff/metricas?semana=${H}`, { cookie: admin, dia: hoyC }), 200, 'métricas antes de borrar');
+  esperar(await borrarAna(ana.player.code.toLowerCase()), 200, 'borrar datos de Ana');
+  esperar(await borrarAna(ana.player.code), 404, 'borrar dos veces');
+  esperar(await api('GET', `/api/staff/jugadores/${anaId}`, { cookie: admin }), 404, 'ficha borrada');
+  esperar(await api('POST', '/api/pase/consulta', { ip: '10.8.8.8', body: { q: ana.player.code } }), 404, 'consulta de un jugador borrado');
+  esperar(await api('POST', '/api/staff/sellos', { cookie: cajero, dia: hoyC, body: { playerId: anaId, kind: 'horas', count: 1 } }), 404, 'sello a un jugador borrado');
+  const todo = async () => (await Promise.all([
+    '/api/staff/jugadores', '/api/staff/jugadores?q=ana', '/api/staff/ranking', '/api/pase/ranking', `/api/staff/historias?desde=${D0}&hasta=${prog.end}`,
+  ].map((ruta) => api('GET', ruta, { cookie: admin, dia: hoyC })))).map((x) => x.texto).join('');
+  assert.ok(!/Ana Prueba|3000000001|ana\.prueba_smoke|@ana/.test(await todo()), 'nada del jugador borrado queda en el panel ni en el ranking');
+  const mDespues = esperar(await api('GET', `/api/staff/metricas?semana=${H}`, { cookie: admin, dia: hoyC }), 200, 'métricas después de borrar');
+  assert.deepEqual(mDespues, mAntes, 'borrar conserva los conteos');
+  esperar(await api('POST', `/api/staff/historias/${hm.story.id}/borrar-cuenta`, { cookie: admin }), 409, 'la historia de un jugador se borra desde su ficha');
+  esperar(await api('POST', `/api/staff/historias/${hv.story.id}/borrar-cuenta`, { cookie: admin }), 200, 'borrar el @ de una historia sin pase');
+  assert.ok(!(await todo()).includes('visitante.smoke'));
+  // El teléfono y el Instagram quedan libres, y el código nunca se reutiliza.
+  const ana2 = esperar(
+    await api('POST', '/api/staff/jugadores', { cookie: cajero, dia: hoyC, body: { name: 'Ana Otra Vez', phone: '3000000001', ig: 'ana.prueba_smoke', consent: true } }),
+    201,
+    'registrar de nuevo',
+  );
+  assert.notEqual(ana2.player.code, ana.player.code);
+  assert.equal(ana2.stories.length, 0);
+
+  const datos = (dia, body) => api(body ? 'POST' : 'GET', `/api/staff/datos${body ? '/borrar' : ''}`, { cookie: admin, dia, body });
+  assert.equal(esperar(await datos(prog.end), 200, 'datos en temporada').terminada, false);
+  esperar(await datos(prog.end, { confirm: 'BORRAR TODO' }), 409, 'borrar todo durante la temporada');
+  esperar(await datos(tarde, { confirm: 'si' }), 400, 'borrar todo sin la frase');
+  assert.ok(esperar(await datos(tarde), 200, 'datos tras la temporada').jugadores > 3, 'nada se borra solo al terminar');
+  esperar(await datos(tarde, { confirm: 'BORRAR TODO' }), 200, 'borrar todo');
+  const vacio = esperar(await datos(tarde), 200, 'datos tras borrar');
+  assert.deepEqual([vacio.jugadores, vacio.historias], [0, 0]);
+  assert.ok(!/smoke|Prueba Torres|Pedro|Carrera|Menor Prueba/.test(await todo()), 'no queda ningún dato personal');
+  paso('borrar datos: un jugador, una historia sin pase y la temporada completa, conservando los conteos');
+
   // ── Equipo: desactivar cajero corta su sesión; último admin protegido ──
   esperar(await api('PATCH', `/api/staff/equipo/${setup.data.staff.id}`, { cookie: admin, body: { active: false } }), 409, 'admin se desactiva a sí mismo');
   esperar(await api('PATCH', `/api/staff/equipo/${cajeroNuevo.staff.id}`, { cookie: admin, body: { active: false } }), 200, 'desactivar cajero');
   esperar(await api('GET', '/api/staff/me', { cookie: cajero }), 401, 'sesión de cajero desactivado');
-  esperar(await api('PATCH', `/api/staff/equipo/${cajeroNuevo.staff.id}`, { cookie: admin, body: { active: true, pin: '864213' } }), 200, 'reactivar y resetear PIN');
-  assert.ok((await api('POST', '/api/staff/login', { body: { pin: '864213' } })).cookie, 'login con PIN nuevo');
-  paso('equipo: desactivar corta la sesión, reset de PIN, no hay auto-desactivación');
+  const editar = (body) => api('PATCH', `/api/staff/equipo/${cajeroNuevo.staff.id}`, { cookie: admin, body });
+  esperar(await entrar('CP', '580274', conCaja), 429, 'al desactivarlo, la caja deja de ser un aparato conocido');
+  esperar(await editar({ active: true }), 400, 'reactivar sin PIN nuevo');
+  esperar(await editar({ active: true, pin: '123456' }), 400, 'reactivar con PIN débil');
+  const reemplazo = esperar(
+    await api('POST', '/api/staff/equipo', { cookie: admin, body: { name: 'Carla Pérez', initials: 'CP', role: 'cajero', pin: '907153' } }),
+    201,
+    'las iniciales de un desactivado quedan libres',
+  );
+  esperar(await editar({ active: true, pin: '864203' }), 409, 'reactivar con iniciales que ya usa otra persona');
+  esperar(await editar({ initials: 'cpz' }), 200, 'cambiar iniciales');
+  esperar(await editar({ initials: 'CP' }), 409, 'cambiar a iniciales ocupadas');
+  esperar(await editar({ active: true, pin: '864203' }), 200, 'reactivar con PIN nuevo');
+  // En un aparato que ya conoce al admin: el freno global de la prueba anterior sigue puesto.
+  esperar(await entrar('CPZ', '864203', { cookie: setup.equipo }), 200, 'alguien nuevo entra en un aparato del equipo');
+  esperar(await entrar('CP', '907153', { cookie: setup.equipo }), 200, `ingreso de ${reemplazo.staff.name}`);
+  // Un PIN nuevo quita el bloqueo en los aparatos del equipo, aunque el admin lo cambie desde ahí.
+  for (let i = 0; i < 5; i++) esperar(await entrar('CP', '000000', { cookie: setup.equipo }), 401, 'PIN olvidado');
+  esperar(await entrar('CP', '907153', { cookie: setup.equipo }), 429, 'cuenta frenada en la caja');
+  esperar(
+    await api('PATCH', `/api/staff/equipo/${reemplazo.staff.id}`, { cookie: `${admin}; ${setup.equipo}`, body: { pin: '730592' } }),
+    200,
+    'PIN nuevo desde la misma caja',
+  );
+  esperar(await entrar('CP', '730592', { cookie: setup.equipo }), 200, 'entra de una vez con el PIN nuevo');
+  paso('equipo: desactivar corta la sesión y el aparato, reactivar exige PIN nuevo, iniciales únicas entre activos, PIN nuevo quita el bloqueo');
 
   // ── Logout ──
   esperar(await api('POST', '/api/staff/logout', { cookie: admin }), 200, 'logout');
   esperar(await api('GET', '/api/staff/me', { cookie: admin }), 401, 'me tras logout');
   paso('logout invalida la sesión');
-
-  // ── Bloqueo tras 5 PIN malos ──
-  for (let i = 1; i <= 5; i++) {
-    esperar(await api('POST', '/api/staff/login', { body: { pin: '0000' } }), 401, `PIN malo ${i}`);
-  }
-  const bloqueado = await api('POST', '/api/staff/login', { body: { pin: '135790' } });
-  esperar(bloqueado, 429, 'login tras 5 fallos (aun con PIN correcto)');
-  paso('429 tras 5 PIN incorrectos');
 
   console.log(`\nTodo bien: ${pasos} bloques verificados.`);
 }

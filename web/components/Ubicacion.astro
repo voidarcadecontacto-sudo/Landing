@@ -1,8 +1,8 @@
 ---
-// Dirección, horario y reseñas en Google Maps, con Facatativá de noche al fondo.
+// Dirección, horario, teléfono y reseñas en Google Maps, con Facatativá de noche al fondo.
 import Icono from './Icono.astro';
 import type { Nivel } from './niveles';
-import { ancla, negocio } from '../data/negocio';
+import { ancla, llamar, negocio, telefonoVisible } from '../data/negocio';
 import '../styles/secciones/ubicacion.css';
 
 interface Props {
@@ -40,6 +40,7 @@ const { calle, ciudad, departamento } = negocio.direccion;
         <div>
           <p class="place__label">Horario</p>
           <p class="place__dato">{negocio.horario.texto}</p>
+          <a class="place__tel" href={llamar}>Llámanos: {telefonoVisible}</a>
           <a class="btn" href={ancla('reservas', Astro.url.pathname)}>Reservar</a>
         </div>
       </li>

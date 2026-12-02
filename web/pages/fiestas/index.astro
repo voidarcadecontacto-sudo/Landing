@@ -13,13 +13,13 @@ import { preguntas } from '../../data/preguntas';
 import { catalogoFiestas, nodoServicio } from '../../data/schema';
 
 const { ruta, nombre } = paginas.fiestas;
-const servicio = nodoServicio(ruta, 'Void Arcade Party', 'Fiestas y eventos privados', { hasOfferCatalog: catalogoFiestas() });
+const servicio = nodoServicio(ruta, 'Void Arcade Party', 'Fiestas de cumpleaños y eventos privados', { hasOfferCatalog: catalogoFiestas() });
 ---
 
 <Pagina pagina={paginas.fiestas} preguntas={preguntas.fiestas} schema={[servicio]}>
   <Cabecera
     nombre={nombre}
-    texto={`Cierra el local para tu grupo en ${negocio.direccion.ciudad}. Hay paquetes para hasta ${grupos} personas, con torneo, challenge del simulador y un anfitrión VOID que dirige la fiesta.`}
+    texto={`Celebra tu cumpleaños con videojuegos: cierra el local para tu grupo en ${negocio.direccion.ciudad}. Hay paquetes para hasta ${grupos} personas, con torneo, challenge del simulador y un anfitrión VOID que dirige la fiesta.`}
   >
     <Fragment slot="titulo"><span class="placa">Fiestas</span> y eventos <span class="title__accent">privados</span></Fragment>
     <BotonWhatsApp mensaje={mensajeFiesta}>Pedir cotización</BotonWhatsApp>

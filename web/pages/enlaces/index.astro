@@ -4,9 +4,10 @@
 import Base from '../../layouts/Base.astro';
 import Iconos from '../../components/Iconos.astro';
 import Icono from '../../components/Icono.astro';
+import Movimiento from '../../components/Movimiento.astro';
 import '../../styles/secciones/escena.css';
 import '../../styles/secciones/enlaces.css';
-import { negocio } from '../../data/negocio';
+import { llamar, negocio, telefonoVisible } from '../../data/negocio';
 import { enlaces, externo } from '../../data/enlaces';
 
 const redes = enlaces.filter((e) => e.grupo === 'redes');
@@ -17,7 +18,7 @@ const despues = enlaces.slice(i + redes.length);
 
 <Base
   titulo="Enlaces | Void Arcade"
-  descripcion={`Accesos rápidos de Void Arcade, ${negocio.lema.toLowerCase()}: WhatsApp, Pase VOID, tarifas, menú y redes.`}
+  descripcion={`Accesos rápidos de Void Arcade, ${negocio.lema[0].toLowerCase() + negocio.lema.slice(1)}: WhatsApp, Pase VOID, tarifas, menú y redes.`}
   ruta="/enlaces/"
   indexar={false}
 >
@@ -53,7 +54,11 @@ const despues = enlaces.slice(i + redes.length);
           })
         }
       </nav>
-      <p class="enlaces__inicio"><a href="/">Ver la página principal</a></p>
+      <div class="enlaces__pie">
+        <a href="/">Página principal</a>
+        <a href={llamar}>Llamar: {telefonoVisible}</a>
+        <Movimiento />
+      </div>
     </div>
   </main>
 </Base>

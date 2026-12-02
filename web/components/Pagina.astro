@@ -14,7 +14,7 @@ import '../styles/secciones/interiores.css';
 
 interface Props {
   pagina: Pagina;
-  preguntas: Pregunta[];
+  preguntas?: Pregunta[];
   /** Nodos de schema.org propios de la página. */
   schema?: Record<string, unknown>[];
 }
@@ -29,8 +29,9 @@ const dibujos: Record<string, string> = {
   '/fiestas/': 'com-dulce',
   '/torneos/': 'trofeo',
   '/pase/': 'sello-horas',
+  '/privacidad/': 'mascara',
 };
-const LADO: Record<string, number> = { 'logo-pixel': 64, trofeo: 40, 'sello-horas': 32 };
+const LADO: Record<string, number> = { 'logo-pixel': 64, mascara: 64, trofeo: 40, 'sello-horas': 32 };
 ---
 
 <Base
@@ -43,7 +44,7 @@ const LADO: Record<string, number> = { 'logo-pixel': 64, trofeo: 40, 'sello-hora
   <Nav />
   <main id="contenido">
     <slot />
-    <Preguntas lista={preguntas} />
+    {preguntas && <Preguntas lista={preguntas} />}
     <section class="section section--deep" aria-labelledby="t-mas">
       <div class="wrap">
         <div class="section__head section__head--centro">

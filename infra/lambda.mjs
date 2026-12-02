@@ -1,8 +1,10 @@
 // Entrada de la API en AWS: API Gateway (HTTP API, payload 2.0) -> api/worker.js.
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { timingSafeEqual } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crearInstancia } from './base.mjs';
+import { recibirEvento } from './evento.mjs';
 
 const s3 = new S3Client({});
 const { DB_BUCKET: Bucket, ORIGEN_SECRETO, PROGRAM_START, PROGRAM_END, SETUP_KEY } = process.env;
@@ -37,7 +39,7 @@ const almacen = {
 
 const atender = crearInstancia({
   almacen,
-  archivo: '/tmp/pase.sqlite',
+  archivo: join(tmpdir(), 'pase.sqlite'), // /tmp en la Lambda
   migraciones: join(import.meta.dirname, '../migrations'),
   env: { PROGRAM_START, PROGRAM_END, SETUP_KEY },
 });
@@ -79,13 +81,13 @@ export async function handler(evento) {
     const headers = new Headers(evento.headers);
     if (evento.cookies?.length) headers.set('cookie', evento.cookies.join('; '));
     const conCuerpo = method !== 'GET' && method !== 'HEAD';
-    const res = await atender(
-      new Request(`https://pase.local${evento.rawPath}${evento.rawQueryString ? `?${evento.rawQueryString}` : ''}`, {
-        method,
-        headers,
-        body: conCuerpo ? Buffer.from(evento.body || '', evento.isBase64Encoded ? 'base64' : 'utf8') : undefined,
-      }),
-    );
+    const peticion = new Request(`https://pase.local${evento.rawPath}${evento.rawQueryString ? `?${evento.rawQueryString}` : ''}`, {
+      method,
+      headers,
+      body: conCuerpo ? Buffer.from(evento.body || '', evento.isBase64Encoded ? 'base64' : 'utf8') : undefined,
+    });
+    // Los clics no pasan por la base.
+    const res = evento.rawPath === '/api/evento' ? await recibirEvento(peticion) : await atender(peticion);
     const salida = Object.fromEntries([...res.headers].filter(([k]) => k !== 'set-cookie'));
     return {
       // CloudFront cambia los 403 por la página 404 (así responde S3 cuando falta un archivo).

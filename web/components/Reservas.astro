@@ -2,14 +2,16 @@
 // Formulario de reservas: arma un mensaje de WhatsApp en el navegador (scripts/reservas.js),
 // no envía nada a ningún servidor. Otra página puede cambiar el título con slot="cabeza"
 // (conserva id="t-reservas") y lo del lado con slot="lado". El script depende del id del
-// formulario, de data-telefono y de los name.
+// formulario, de sus data- y de los name; también revisa las horas, porque la Party LAN va al revés
+// que lo demás: después del cierre.
 import Icono from './Icono.astro';
 import type { Nivel } from './niveles';
-import { ancla, negocio, whatsapp } from '../data/negocio';
+import { ancla, negocio, rangoHorario, whatsapp } from '../data/negocio';
 import '../styles/secciones/escena.css';
 import '../styles/secciones/reservas.css';
 
 // [dibujo de public/img/pixel, valor que sale en el mensaje, texto del botón]
+const lan = 'Party LAN nocturna';
 const servicios = [
   ['est-xbox-s', 'Xbox Series S'],
   ['est-xbox-360', 'Xbox 360'],
@@ -18,7 +20,7 @@ const servicios = [
   ['est-simulador', 'Simulador'],
   ['est-mesa', 'Juegos de mesa'],
   ['com-dulce', 'Fiesta o evento privado', 'Fiesta o evento'],
-  ['est-audifonos', 'Party LAN nocturna'],
+  ['est-audifonos', lan],
   ['est-silla', 'Alquiler del local'],
 ];
 
@@ -58,27 +60,28 @@ const { nivel: H = 'h2', seleccion = servicios[0][1] } = Astro.props;
         </div>
       </div>
 
-      <form class="marco mueble" id="form-reserva" data-telefono={negocio.telefono}>
+      <form class="marco mueble" id="form-reserva" data-telefono={negocio.telefono} data-abre={negocio.horario.abre} data-cierra={negocio.horario.cierra} data-noche={lan} data-horario={rangoHorario}>
         <p class="mueble__letrero" aria-hidden="true"><span class="wordmark">{negocio.nombre}</span></p>
         <div class="mueble__pantalla form">
           <div class="field">
             <label class="field__label" for="nombre">Nombre</label>
-            <input class="input" id="nombre" name="nombre" type="text" placeholder="Tu nombre" autocomplete="name" />
+            <input class="input" id="nombre" name="nombre" type="text" placeholder="Tu nombre" autocomplete="name" required />
           </div>
           <div class="field-row">
             <div class="field">
               <label class="field__label" for="fecha">Fecha</label>
-              <input class="input" id="fecha" name="fecha" type="date" />
+              <input class="input" id="fecha" name="fecha" type="date" required />
             </div>
             <div class="field">
               <label class="field__label" for="hora">Hora</label>
-              <input class="input" id="hora" name="hora" type="time" min={negocio.horario.abre} max={negocio.horario.cierra} />
+              <input class="input" id="hora" name="hora" type="time" aria-describedby="hora-ayuda" required />
             </div>
             <div class="field">
               <label class="field__label" for="personas">Personas</label>
               <input class="input" id="personas" name="personas" type="number" min="1" max="40" value="2" inputmode="numeric" />
             </div>
           </div>
+          <p class="field__hint" id="hora-ayuda">Jugamos de {rangoHorario.replace(/\.$/, '')}. La Party LAN nocturna empieza después del cierre.</p>
 
           <fieldset class="fieldset">
             <legend class="field__label">¿Qué quieres reservar?</legend>

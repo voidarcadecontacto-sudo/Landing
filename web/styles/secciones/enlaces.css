@@ -22,7 +22,10 @@
 .tree__redes { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .tree__redes .tree__item { grid-column: auto; flex-direction: column; justify-content: center; gap: 4px; min-height: 76px; padding: 8px 4px 12px; font-size: 1.0625rem; }
 .tree__redes .tree__label { flex: none; }
-.enlaces__inicio a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; color: var(--c-ink); }
+/* Celulares de 320 px: caben las tres redes sin ensanchar la columna */
+@media (max-width: 349px) { .tree__redes .tree__item { font-size: .9375rem; } .tree__item--dibujo { padding-inline: 6px 4px; gap: 6px; font-size: .9375rem; } }
+.enlaces__pie { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; margin-top: 4px; }
+.enlaces__pie a { display: inline-flex; align-items: center; min-height: 44px; color: var(--c-ink); }
 
 /* Pantallas altas: logo y botones más grandes */
 @media (min-height: 840px) {

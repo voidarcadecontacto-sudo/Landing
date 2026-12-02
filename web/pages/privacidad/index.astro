@@ -1,0 +1,68 @@
+---
+// /privacidad/: política de tratamiento de datos (Ley 1581 de 2012). Debe decir lo que de verdad
+// hacen api/ e infra/: si cambia lo que se guarda, cambia aquí. Razón social, NIT y correo salen
+// solo si están en `legal` (data/negocio.ts).
+import Pagina from '../../components/Pagina.astro';
+import Cabecera from '../../components/Cabecera.astro';
+import BotonWhatsApp from '../../components/BotonWhatsApp.astro';
+import { fechaLarga, legal, llamar, negocio, telefonoVisible, temporada } from '../../data/negocio';
+import { paginas } from '../../data/paginas';
+
+const { calle, ciudad, departamento } = negocio.direccion;
+const mensaje = '¡Hola Void Arcade! Quiero consultar, corregir o borrar mis datos del Pase VOID.';
+---
+
+<Pagina pagina={paginas.privacidad}>
+  <Cabecera
+    nombre={paginas.privacidad.nombre}
+    texto="Guardamos lo justo para que tu Pase VOID funcione. Aquí te contamos qué es, para qué lo usamos y cómo pedir que lo corrijamos o lo borremos."
+  >
+    <Fragment slot="titulo"><span class="placa">Tus datos</span> <span class="title__accent">son tuyos.</span></Fragment>
+    <BotonWhatsApp mensaje={mensaje}>Consultar mis datos</BotonWhatsApp>
+    <Fragment slot="escena">
+      <span class="sprite cuadros npc npc--2"></span>
+      <img class="sprite" src="/img/pixel/mascara.webp" width="64" height="64" alt="" />
+      <span class="sprite cuadros npc npc--4"></span>
+    </Fragment>
+  </Cabecera>
+
+  <section class="section" aria-label="Política de tratamiento de datos personales">
+    <div class="wrap legal">
+      <h2>Quién responde</h2>
+      <p>
+        {legal.razonSocial || negocio.nombre}{legal.nit && `, NIT ${legal.nit}`}, en la {calle} de {ciudad}, {departamento}. WhatsApp y teléfono: <a href={llamar}>{telefonoVisible}</a>.{legal.correoDatos && <> Correo: <a href={`mailto:${legal.correoDatos}`}>{legal.correoDatos}</a>.</>} Cumplimos la Ley 1581 de 2012, de protección de datos personales en Colombia.
+      </p>
+
+      <h2>Qué guardamos en el Pase VOID</h2>
+      <ul class="rules">
+        <li>Tu nombre y tu teléfono o tu usuario de Instagram. Tú escoges cuál nos das.</li>
+        <li>El número de tu tarjeta, tus sellos, los premios que reclamas y las fechas de tus visitas.</li>
+        <li>Si muestras una historia de Instagram para ganar la hora gratis, tengas pase o no: tu usuario, la fecha y la estación. No guardamos la historia.</li>
+        <li>Cuándo nos autorizaste y quién del equipo lo registró. Lo hacemos en caja, y solo si dices que sí.</li>
+      </ul>
+
+      <h2>Para qué</h2>
+      <p>Para sumar tus sellos, entregarte los premios, dar un solo premio por historia a la semana, mostrarte cómo vas y armar el ranking. También para saber cuántas personas usan el Pase. Para nada más.</p>
+      <p>Quien tenga el número de tu tarjeta, tu teléfono o tu usuario puede ver en <a href="/pase/">Pase VOID</a> tus sellos, tus premios, tu puesto, cuándo vence tu tarjeta y si ya ganaste la hora gratis de la semana. Ahí y en el ranking, que es público, sale solo una parte de tu usuario o de tu nombre. Nunca mostramos tu teléfono ni las fechas de tus visitas.</p>
+
+      <h2>Menores de edad</h2>
+      <p>Los registramos únicamente con la autorización de su acudiente y nunca guardamos su Instagram. Su nombre no sale en la consulta ni en el ranking. El acudiente puede pedir en cualquier momento que borremos los datos.</p>
+
+      <h2>Dónde y por cuánto tiempo</h2>
+      <p>Los datos están en servidores de Amazon Web Services, en Estados Unidos. Tu nombre completo, tu teléfono y tu Instagram solo los ve el equipo de Void Arcade, y cada persona entra con sus iniciales y su propio PIN.</p>
+      <p>Los guardamos durante la temporada, del {fechaLarga(temporada.inicio)} al {fechaLarga(temporada.fin)}. Los borramos después, cuando cerremos los premios pendientes. Al borrarlos quitamos tu nombre, tu teléfono, tu Instagram y la estación donde jugaste, y quedan solo los conteos, sin saber de quién eran. Las copias de seguridad duran 30 días más y se eliminan solas.</p>
+
+      <h2>Tus derechos</h2>
+      <p>Puedes conocer tus datos, corregirlos, pedir que los borremos, retirar tu autorización y pedir prueba de ella. Escríbenos por WhatsApp al {telefonoVisible} o ven a caja, con el número de tu tarjeta. Respondemos las consultas en máximo 10 días hábiles y los reclamos en máximo 15, como dice la ley. Si no quedas conforme, puedes quejarte ante la Superintendencia de Industria y Comercio.</p>
+
+      <h2>En esta página web</h2>
+      <ul class="rules">
+        <li><strong>Sin cookies para ti.</strong> Solo las usa el panel del equipo, para su ingreso.</li>
+        <li><strong>Clics.</strong> Contamos cuántas veces se tocan los botones de WhatsApp, llamar, cómo llegar, reservar y Pase VOID. Es solo un número: no anotamos quién fue.</li>
+        <li><strong>Reservas.</strong> El formulario arma un mensaje y lo mandas tú por WhatsApp. La página no lo guarda.</li>
+        <li><strong>Panel del equipo.</strong> Si alguien falla el ingreso, guardamos su dirección IP para frenar abusos. Pasado un día, se borra con el siguiente ingreso del equipo.</li>
+        <li><strong>En tu dispositivo.</strong> Tu navegador recuerda el número de la tarjeta que consultaste y si pausaste el movimiento. Se borra al limpiar los datos del navegador.</li>
+      </ul>
+    </div>
+  </section>
+</Pagina>

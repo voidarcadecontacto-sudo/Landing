@@ -2,7 +2,7 @@
 // Pie de página: "¿otra partida?", WhatsApp, contacto y redes sobre el cielo.
 import Icono from './Icono.astro';
 import BotonWhatsApp from './BotonWhatsApp.astro';
-import { ancla, negocio, whatsapp } from '../data/negocio';
+import { ancla, llamar, negocio, telefonoVisible, whatsapp } from '../data/negocio';
 
 interface Props {
   /** Frase al lado del año. */
@@ -24,6 +24,7 @@ const enlaces: { texto: string; href: string }[] = [
   { texto: 'Horarios', href: ancla('horarios', ruta) },
   { texto: 'Reservas', href: ancla('reservas', ruta) },
   { texto: 'Enlaces', href: '/enlaces/' },
+  { texto: 'Privacidad', href: '/privacidad/' },
 ].filter((e) => e.href !== ruta);
 
 const redes = [
@@ -47,6 +48,7 @@ const redes = [
       <BotonWhatsApp>Hablar por WhatsApp</BotonWhatsApp>
       <address class="footer__datos">
         <a href={negocio.mapa} target="_blank" rel="noopener">{negocio.direccion.calle}, {negocio.direccion.ciudad}</a><br />
+        <a href={llamar}>Llámanos: {telefonoVisible}</a><br />
         {negocio.horario.texto}
       </address>
       <div class="social">

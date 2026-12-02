@@ -1,5 +1,6 @@
 // robots.txt: todos pueden leer el sitio, también los buscadores y modelos de IA.
-// Van con nombre propio para que quede claro que es a propósito. /staff/ es solo del equipo.
+// Van con nombre propio para que quede claro que es a propósito.
+// /staff/ no se bloquea aquí: su noindex la saca de Google, y para verlo el buscador debe poder leerla.
 import { negocio } from '../data/negocio';
 
 const bots = [
@@ -20,7 +21,6 @@ export const GET = () =>
   new Response(`# ${negocio.nombre}
 ${bots.map((b) => `User-agent: ${b}`).join('\n')}
 Allow: /
-Disallow: /staff/
 
 Sitemap: ${negocio.url}/sitemap.xml
 `);

@@ -485,6 +485,14 @@ a.chip:focus-visible { outline-offset: -3px; }
 .nav__links .nav__suave { color: var(--c-ink-mute); }
 .nav__cta { flex: none; }
 
+/* "Pausar el movimiento" (Movimiento.astro): el icono pasa de pausa a seguir */
+.quieto { flex: none; display: none; place-items: center; width: 44px; height: 44px; color: var(--c-ink-soft); cursor: pointer; }
+.quieto:hover { color: var(--c-accent-hot); }
+.quieto:has(:focus-visible) { outline: 3px solid var(--c-accent-hot); }
+.quieto:has(:checked) { color: var(--c-accent); }
+.quieto__sigue, .quieto:has(:checked) .quieto__pausa { display: none; }
+.quieto:has(:checked) .quieto__sigue { display: inline; }
+
 /* Menú del celular: <details>, funciona sin JavaScript */
 .nav__menu summary { list-style: none; }
 .nav__menu summary::-webkit-details-marker { display: none; }
@@ -499,13 +507,15 @@ a.chip:focus-visible { outline-offset: -3px; }
 .nav__panel .nav__destaca { background: var(--c-accent); color: var(--c-on-accent); }
 .nav__panel .nav__destaca:hover { background: var(--c-accent-hot); color: var(--c-on-accent); }
 @media (max-width: 639px) { .nav__cta--largo { display: none; } }
-@media (max-width: 389px) { .nav__inner { gap: 8px; } .nav__brand { font-size: 1.25rem; } .nav__inner .btn { padding-inline: 12px; } }
-@media (max-width: 339px) { .nav__cta { display: none; } }
+@media (max-width: 429px) { .nav__inner { gap: 6px; } .nav__brand { font-size: 1.25rem; } .nav__inner .btn { padding-inline: 12px; } }
+@media (max-width: 379px) { .nav__inner { gap: 4px; } .nav__brand { font-size: 1.125rem; } .nav__inner .btn { padding-inline: 9px; } }
+@media (max-width: 349px) { .nav__cta { display: none; } }
 @media (min-width: 1000px) {
   .nav__inner { gap: 20px; }
   .nav__links { display: flex; }
   .nav__menu { display: none; }
 }
+@media (min-width: 1000px) and (max-width: 1079px) { .nav__inner { gap: 14px; } .nav__links a { padding-inline: 8px; } }
 
 .footer { --estrellas: repeat-x; padding-top: clamp(64px, 9vw, 120px); text-align: center; }
 .footer .fantasma { margin-bottom: -.34em; }
@@ -538,6 +548,7 @@ a.chip:focus-visible { outline-offset: -3px; }
   display: grid; place-items: center; width: 60px; height: 60px; color: var(--c-on-accent);
 }
 .wa-float::before { background: linear-gradient(#FFC79A 4px, var(--c-accent) 0 56px, var(--c-accent-deep) 0); }
+@media (max-width: 379px) { .wa-float { right: 8px; bottom: 8px; } }
 .wa-float:hover { color: var(--c-on-accent); transform: translateY(-4px); }
 .wa-float.is-hidden { visibility: hidden; }
 
@@ -548,11 +559,20 @@ a.chip:focus-visible { outline-offset: -3px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .banda__pista { animation: banda 48s linear infinite; }
-  .banda:hover .banda__pista { animation-play-state: paused; }
   .cuadros { animation: cuadros var(--dura, .8s) steps(var(--n)) infinite; }
   /* Sube y baja a saltos, como en una consola vieja */
   .flota, .cielo__nube { animation: flota 4s steps(6) infinite; }
   .cielo__nube--b { animation-delay: -2s; }
+  .banda:hover .banda__pista, .banda-caja:focus .banda__pista { animation-play-state: paused; }
+
+  /* Interruptor "Pausar el movimiento" y lo que no está en pantalla (scripts/landing.js). Siguen la
+     barra, que cambia con el scroll, y el sello que cae una sola vez: pausados quedarían invisibles. */
+  .quieto { display: grid; }
+  html:has(#quieto:checked) :not(.nav, .sello--puesto),
+  html:has(#quieto:checked) ::before, html:has(#quieto:checked) ::after,
+  .en-descanso :not(.sello--puesto), .en-descanso::before, .en-descanso ::before, .en-descanso ::after { animation-play-state: paused !important; }
+  /* La cuenta regresiva cambia cada minuto y no cada segundo */
+  html:has(#quieto:checked) .countdown__unit:last-child { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

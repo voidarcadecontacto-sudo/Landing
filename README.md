@@ -7,7 +7,7 @@ Incluye el **Pase VOID**: `/pase` para los clientes y `/staff` para el equipo.
 > Cloudflare donde está hoy el dominio. Cloudflare publica **solo la página, no la API del Pase**:
 > allá `/pase` no puede consultar sellos y `/staff` no funciona. La API vive en AWS y
 > `voidarcadecy.com` **todavía no apunta a AWS**. Antes de un merge, lee
-> [Publicar](#publicar).
+> [Antes de unir a main](#antes-de-unir-a-main).
 
 ## Qué hay en cada carpeta
 
@@ -56,8 +56,10 @@ precios van en pesos, sin puntos ni signo: `12000`.
 | Menú: comida, bebidas, snacks | `web/data/menu.ts` |
 | Horario | `web/data/negocio.ts` → `horario`: cambia `abre`, `cierra` **y** `texto` |
 | Teléfono de WhatsApp, dirección, mapa, redes | `web/data/negocio.ts` |
+| Razón social, NIT y correo para `/privacidad/` | `web/data/negocio.ts` → `legal` (vacíos no salen) |
+| Texto de `/privacidad/` | `web/pages/privacidad/index.astro`. Debe decir lo que de verdad hace el sistema |
 | Paquetes de fiesta | `web/data/fiestas.ts` |
-| Torneos | `web/data/torneos.ts` (el más nuevo de primero) |
+| Torneos | `web/data/torneos.ts` (el más nuevo de primero; con `inicio`, Google lo recibe como evento) |
 | Botones de `/enlaces/` | `web/data/enlaces.ts` |
 | Colores y botones | `web/styles/styles.css`, bloque `:root` (arriba está la guía del estilo) |
 | Una sección de la portada | `web/components/` (contenido) y `web/styles/secciones/` (su estilo, con el mismo nombre) |
@@ -160,9 +162,9 @@ algo.
 
 ## Pruebas
 
-`npm run verificar` revisa las reglas del Pase, la API completa, las plantillas de AWS (sin
-conectarse) y la página construida: enlaces, textos para Google, descripción de las fotos, fechas y
-peso. Si una foto pesa más de 150 KB o un video más de 400 KB, falla: comprímelo.
+`npm run verificar` revisa las reglas del Pase, la API completa, la entrada de la Lambda, las
+plantillas de AWS (sin conectarse) y la página construida: enlaces, textos para Google, descripción de
+las fotos, fechas y peso. Si una foto pesa más de 150 KB o un video más de 400 KB, falla: comprímelo.
 
 GitHub corre lo mismo en cada pull request y en cada push a `main`
 (`.github/workflows/ci.yml`). No publica nada, y por sí solo no impide un merge: mira que salga en
@@ -177,16 +179,62 @@ verde antes de hacerlo.
 **API y panel del Pase (AWS):** se publican aparte y a mano, con [`infra/README.md`](infra/README.md).
 Ahí están también los costos, las copias de la base y cómo borrar.
 
-**Dominio (pendiente).** Mientras siga en Cloudflare hay dos opciones:
+### Antes de unir a main
+
+El orden importa: si se une primero, `/pase` queda publicada sin su API.
+
+1. Pruebas en verde en el pull request.
+2. Publica la API de producción: `./infra/publicar.sh prod` ([guía](infra/README.md#publicar)).
+3. Entra a `/staff/` en la URL de CloudFront y crea el primer admin con la `SETUP_KEY`.
+4. Conecta el dominio con la API, con una de las dos opciones de [Dominio](#dominio-pendiente).
+5. Une a `main`.
+6. Comprueba en `voidarcadecy.com`: `/pase/` abre y una consulta responde.
+
+**Ajustes de la zona en Cloudflare.** Los hace el dueño, una sola vez y sin esperar el merge. Valen
+mientras el dominio pase por Cloudflare (nube naranja); en AWS ya los hace CloudFront:
+
+- [ ] SSL/TLS → Edge Certificates → **Always Use HTTPS**: activado.
+- [ ] Rules → Redirect Rules → plantilla **Redirect from WWW to root**: código 301 y conservar la
+  consulta (*Preserve query string*).
+- [ ] Comprueba: `curl -sI http://voidarcadecy.com/` y `curl -sI https://www.voidarcadecy.com/` deben
+  responder `301` hacia `https://voidarcadecy.com/`.
+
+La página manda HSTS: quien la visitó solo entra por HTTPS durante un año. No dejes el dominio sin
+certificado.
+
+### Dominio (pendiente)
+
+Mientras siga en Cloudflare hay dos opciones:
 
 - **Pasarlo a AWS.** Página, `/pase` y `/staff` quedan en un solo lugar. Pasos en
   [`infra/README.md`](infra/README.md#dominio-pendiente).
 - **Dejarlo en Cloudflare.** Publica primero en AWS y después, en Cloudflare, agrega la variable de
   construcción `PUBLIC_API_PASE` con la dirección de AWS. Esa dirección también va en `connect-src` de
-  `public/_headers`. Así funciona `/pase`; el panel se usa en la dirección de AWS.
+  la regla `/*` de `public/_headers` y de `CabecerasSitio` en `infra/web.yaml` (deben quedar iguales).
+  Así funciona `/pase`; el panel se usa en la dirección de AWS y los clics no se cuentan.
 
 Si la publicación en Cloudflare falla por la versión de Node, agrega allá la variable de construcción
 `NODE_VERSION=24`.
+
+## Cuántos clics
+
+La página cuenta los clics en WhatsApp (`whatsapp`), llamar (`llamar`), cómo llegar (`llegar`) y Pase
+VOID (`pase`), y los envíos del formulario (`reserva`). Sin cookies, sin IP y sin datos de la persona:
+solo el tipo y la hora. Funciona en el sitio de AWS; en Cloudflare no hay quien los reciba.
+
+Para verlos: consola de AWS (región `us-east-1`) → CloudWatch → Logs Insights → grupo
+`/aws/lambda/void-arcade-prod-api`, elige las fechas y corre:
+
+```
+filter @message like /"evento":"clic"/
+| parse @message '"tipo":"*"' as clic
+| stats count(*) as total by clic
+| sort total desc
+```
+
+Por día: cambia la tercera línea por `| stats count(*) as total by bin(1d), clic` y quita la última (el
+día se corta a las 7 p. m. de Colombia). Los registros duran **30 días**: anota los totales cada mes.
+Son aproximados: hay navegadores que bloquean estos avisos.
 
 ## Que Google te encuentre
 

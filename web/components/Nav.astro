@@ -1,9 +1,10 @@
 ---
 // Enlace de salto y barra de navegación, siempre visible. La página debe tener
 // <main id="contenido">. En el celular los enlaces van en un menú <details>, sin JavaScript.
-// Carga scripts/landing.js, que también mueve la cuenta regresiva y los clips: como toda
-// página lleva <Nav />, así sale un solo archivo y las secciones no tienen que pedirlo.
-import { ancla, negocio } from '../data/negocio';
+// <Movimiento /> carga scripts/landing.js, que también mueve la cuenta regresiva y los clips:
+// así sale un solo archivo y las secciones no tienen que pedirlo.
+import Movimiento from './Movimiento.astro';
+import { ancla, llamar, negocio, whatsapp } from '../data/negocio';
 
 interface Enlace {
   texto: string;
@@ -55,6 +56,7 @@ const actual = (href: string) => (href === ruta ? 'page' : undefined);
       {enlaces.filter((e) => !e.menu).map((e) => <a href={e.href} aria-current={actual(e.href)}>{e.texto}</a>)}
       <a class="nav__suave" href="/enlaces/">Enlaces</a>
     </div>
+    <Movimiento />
     <a class:list={['btn', `btn--${boton.variante}`, 'btn--sm nav__cta', boton.texto.length > 10 && 'nav__cta--largo']} href={boton.href}>{boton.texto}</a>
     <details class="nav__menu">
       <summary class="btn btn--sm">Menú</summary>
@@ -62,9 +64,10 @@ const actual = (href: string) => (href === ruta ? 'page' : undefined);
         <a class="nav__destaca" href={boton.href}>{boton.texto}</a>
         {enlaces.filter((e) => e.href !== boton.href).map((e) => <a href={e.href} aria-current={actual(e.href)}>{e.texto}</a>)}
         <a href="/enlaces/">Enlaces</a>
+        {/* Siempre hay cómo escribir, aunque el botón flotante esté escondido */}
+        <a href={whatsapp()} target="_blank" rel="noopener">WhatsApp</a>
+        <a href={llamar}>Llamar</a>
       </div>
     </details>
   </div>
 </nav>
-
-<script src="../scripts/landing.js"></script>

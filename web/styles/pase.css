@@ -92,13 +92,10 @@
 .slot__flag--bloqueado { color: var(--c-ink-soft); background: var(--c-surface-3); }
 .slot__flag--disponible { color: var(--c-on-accent); background: var(--c-accent); }
 .slot__flag--canjeado { color: var(--c-ok); background: #1B3A2B; }
-.slot__date { font-size: .875rem; font-weight: 600; line-height: 1.35; color: var(--c-ink-soft); white-space: nowrap; }
+.slot__pie { font-size: .875rem; font-weight: 600; line-height: 1.35; color: var(--c-ink-soft); white-space: nowrap; }
 .sello { width: 64px; height: 64px; }
-@media (max-width: 359px) { .sello { width: 32px; height: 32px; } .slot__date { font-size: .75rem; } }
+@media (max-width: 359px) { .sello { width: 32px; height: 32px; } .slot__pie { font-size: .75rem; } }
 @media (min-width: 360px) and (max-width: 375px) { .result .pass { width: calc(100% + 16px); margin-inline: -8px; } }
-
-.pass__legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: var(--fs-sm); color: var(--c-ink-soft); }
-.pass__legend li { display: flex; align-items: center; gap: 8px; }
 
 /* Premios dentro de la tarjeta */
 .pass__prizes { display: grid; gap: 8px; }
@@ -182,7 +179,7 @@
 .dyn__title { font-size: var(--fs-h2); line-height: 1.05; text-wrap: balance; }
 .dyn__title .title__accent { display: block; }
 
-.dyn__arte { display: grid; justify-items: center; }
+.dyn__arte { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; }
 .dyn__foto { margin-bottom: 4px; transform: rotate(-5deg); }
 .pass--demo { z-index: 1; --marco: var(--c-ink); max-width: 400px; padding: 20px 16px; gap: 16px; }
 .pass--demo .sello { width: 64px; height: 64px; }

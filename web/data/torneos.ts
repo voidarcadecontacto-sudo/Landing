@@ -4,6 +4,10 @@ export interface Torneo {
   nombre: string;
   /** Tal como se anuncia, p. ej. "26 y 27 de septiembre". */
   fechas: string;
+  /** Solo si ya hay fecha anunciada, año-mes-día ("2027-02-14"). Mientras no pase, Google lo recibe como evento. */
+  inicio?: string;
+  /** Último día, si dura más de uno. */
+  fin?: string;
   estado: string;
   /** Inscripción en pesos. */
   inscripcion: number;

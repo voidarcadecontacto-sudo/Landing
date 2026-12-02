@@ -4,6 +4,7 @@ import { negocio } from './negocio';
 import { estaciones, juegosMesa } from './tarifas';
 import { especialidad, cocina, categorias, toppings, type Producto } from './menu';
 import { paquetes } from './fiestas';
+import type { Torneo } from './torneos';
 import type { Pagina } from './paginas';
 import type { Pregunta } from './preguntas';
 
@@ -39,6 +40,14 @@ export const catalogoFiestas = (): Nodo => ({
   })),
 });
 
+const direccion: Nodo = {
+  '@type': 'PostalAddress',
+  streetAddress: negocio.direccion.calle,
+  addressLocality: negocio.direccion.ciudad,
+  addressRegion: negocio.direccion.departamento,
+  addressCountry: negocio.direccion.pais,
+};
+
 /** El negocio. Mismo @id en todas las páginas; los catálogos completos solo van en la portada. */
 export const nodoNegocio = (catalogos: Nodo[] = [catalogoEstaciones(), catalogoFiestas()]): Nodo => ({
   '@type': ['LocalBusiness', 'EntertainmentBusiness'],
@@ -49,18 +58,14 @@ export const nodoNegocio = (catalogos: Nodo[] = [catalogoEstaciones(), catalogoF
     `${negocio.lema}. Consolas Xbox, Nintendo Switch 2, PC gamer, simulador de carreras, snacks y bebidas.`,
   url,
   logo: `${url}img/icon-512.png`,
-  image: `${url}img/og.jpg`,
+  // Fotos reales del local: Google las prefiere a una ilustración.
+  image: ['img/sitio/que-es-1200', 'img/fotos/evento-lleno-1200', 'img/fotos/consolas-800'].map((f) => `${url}${f}.webp`),
   telephone: `+${negocio.telefono}`,
   priceRange: '$',
   currenciesAccepted: 'COP',
   paymentAccepted: negocio.pagos.join(', '),
-  address: {
-    '@type': 'PostalAddress',
-    streetAddress: negocio.direccion.calle,
-    addressLocality: negocio.direccion.ciudad,
-    addressRegion: negocio.direccion.departamento,
-    addressCountry: negocio.direccion.pais,
-  },
+  address: direccion,
+  geo: { '@type': 'GeoCoordinates', latitude: negocio.geo.latitud, longitude: negocio.geo.longitud },
   hasMap: negocio.mapa,
   openingHoursSpecification: [
     {
@@ -120,6 +125,27 @@ export const nodoSimulador = (ruta: string): Nodo =>
   nodoServicio(ruta, estaciones.simulador.nombre, 'Simulador de carreras por tiempo', {
     offers: estaciones.simulador.tiempos.map((t) => oferta(t.minutos === 60 ? '1 hora' : `${t.minutos} minutos`, t.precio)),
   });
+
+/** Torneos con fecha (data/torneos.ts, `inicio`) que no han pasado. Hoy en Bogotá, al construir. */
+export const nodosEventos = (torneos: Torneo[], ruta: string): Nodo[] => {
+  const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+  return torneos.flatMap((t) =>
+    t.inicio && (t.fin ?? t.inicio) >= hoy
+      ? [{
+          '@type': 'Event',
+          name: t.nombre,
+          startDate: t.inicio,
+          endDate: t.fin ?? t.inicio,
+          eventStatus: 'https://schema.org/EventScheduled',
+          eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+          image: `${negocio.url}${t.foto.base}-1200.webp`,
+          location: { '@type': 'Place', name: negocio.nombre, address: direccion },
+          organizer: { '@id': idNegocio },
+          offers: { ...oferta('Inscripción', t.inscripcion), url: `${negocio.url}${ruta}` },
+        }]
+      : [],
+  );
+};
 
 /** Las mismas preguntas que se ven en la página, palabra por palabra. */
 export const nodoPreguntas = (preguntas: Pregunta[]): Nodo => ({

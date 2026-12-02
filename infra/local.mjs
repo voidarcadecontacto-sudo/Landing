@@ -14,6 +14,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import temporada from '../config/temporada.json' with { type: 'json' };
 import { crearInstancia } from './base.mjs';
 import { crearRutas, cspDe } from './cloudfront.mjs';
+import { recibirEvento } from './evento.mjs';
 
 const RAIZ = join(import.meta.dirname, '..');
 const SITIO = resolve(RAIZ, process.env.DIST || 'dist');
@@ -73,10 +74,11 @@ createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) {
       const trozos = [];
       for await (const t of req) trozos.push(t);
-      const r = await atender(new Request(url, {
+      const peticion = new Request(url, {
         method: req.method, headers: req.headers,
         body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(trozos),
-      }));
+      });
+      const r = url.pathname === '/api/evento' ? await recibirEvento(peticion) : await atender(peticion);
       res.writeHead(r.status, { ...Object.fromEntries([...r.headers].filter(([k]) => k !== 'set-cookie')), 'set-cookie': r.headers.getSetCookie() });
       return res.end(await r.text());
     }

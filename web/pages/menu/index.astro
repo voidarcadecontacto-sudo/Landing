@@ -17,7 +17,7 @@ const platos = [...cocina.productos].sort((a, b) => a.precio - b.precio);
 <Pagina pagina={paginas.menu} preguntas={preguntas.menu} schema={[nodoMenu(paginas.menu.ruta)]}>
   <Cabecera
     nombre={paginas.menu.nombre}
-    texto={`Comida de la cocina desde ${pesos(platos[0].precio)}, ${especialidad.nombre} a ${pesos(especialidad.precio)}, gaseosas desde ${desde(['gaseosas'])} y snacks y dulces desde ${desde(['papas', 'dulces', 'mani'])}. Pides en caja, todos los días de ${rangoHorario}`}
+    texto={`Comida de la cocina desde ${pesos(platos[0].precio)}, ${especialidad.nombre} a ${pesos(especialidad.precio)}, gaseosas desde ${desde(['gaseosas'])} y snacks y dulces desde ${desde(['papas', 'dulces', 'mani'])}. Pides en caja y sigues con tus videojuegos, todos los días de ${rangoHorario}`}
   >
     <Fragment slot="titulo"><span class="placa">Menú</span> <span class="title__accent">de Void Arcade</span></Fragment>
     <nav class="chips" aria-label="Partes del menú">

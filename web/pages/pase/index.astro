@@ -145,7 +145,7 @@ const retratos = [6, 5, 2, 7, 4, 1, 8, 3, 6, 5, 2, 7, 4, 1, 8, 3];
                   {(i === 2 || i === 4) && <Fragment><Icono nombre={i === 2 ? 'gift' : 'lock'} />{i + 1}</Fragment>}
                 </span>
                 <img class="sprite sello" src={`/img/pixel/sello-${tipo}.webp`} width="32" height="32" loading="lazy" alt="">
-                <span class="slot__date">{i + 1}</span>
+                <span class="slot__pie">{i + 1}</span>
               </li>
             ))}
           </ol>
@@ -222,7 +222,7 @@ const retratos = [6, 5, 2, 7, 4, 1, 8, 3, 6, 5, 2, 7, 4, 1, 8, 3];
   <ol class="wrap start__list">
     <li>
       <span class="start__n" aria-hidden="true">1</span>
-      <p><strong>Pide tu pase en caja.</strong> Solo necesitamos tu nombre y tu teléfono o tu @instagram. Te damos un número de tarjeta como <span class="junto">V-0012</span>.</p>
+      <p><strong>Pide tu pase en caja.</strong> Solo necesitamos tu nombre y tu teléfono o tu @instagram, y que nos autorices a guardarlos. Te damos un número de tarjeta como <span class="junto">V-0012</span>.</p>
     </li>
     <li>
       <span class="start__n" aria-hidden="true">2</span>
@@ -268,7 +268,7 @@ const retratos = [6, 5, 2, 7, 4, 1, 8, 3, 6, 5, 2, 7, 4, 1, 8, 3];
             <ul class="rules">
               <li>Solo el equipo de Void pone sellos y entrega premios, siempre en caja.</li>
               <li>El mismo día no se cobran el premio de la historia y un premio del Pase. Los sellos sí se suman ese día.</li>
-              <li>Si eres menor de edad no guardamos tu Instagram: te registramos con tu número de tarjeta y con él consultas aquí.</li>
+              <li>Si eres menor de edad no guardamos tu Instagram: te registramos con tu número de tarjeta y con él consultas aquí. Tu acudiente debe autorizar el registro en caja.</li>
             </ul>
           </section>
         </div>
@@ -286,7 +286,7 @@ const retratos = [6, 5, 2, 7, 4, 1, 8, 3, 6, 5, 2, 7, 4, 1, 8, 3];
       <img class="sprite sprite--x3 rank__trofeo" src="/img/pixel/trofeo.webp" width="40" height="40" loading="lazy" alt="">
       <h2 class="title titulo" id="t-ranking"><span class="placa">Ranking</span> <span class="title__accent">de la temporada</span></h2>
       <p class="lead lead--texto">Top 10 por sellos sumados en la temporada. Si hay empate, va primero quien llegó antes a ese número.</p>
-      <p class="note">Mostramos solo una parte de tu usuario o de tu nombre para cuidar tu privacidad.</p>
+      <p class="note">Mostramos solo una parte de tu usuario o de tu nombre para cuidar tu privacidad. <a href="/privacidad/">Cómo cuidamos tus datos</a></p>
     </div>
     <div id="ranking-cuerpo" aria-live="polite">
       <p class="board__empty marco">Cargando el ranking…</p>

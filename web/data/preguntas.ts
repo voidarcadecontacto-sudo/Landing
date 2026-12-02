@@ -29,6 +29,8 @@ const pagos: Pregunta = {
   respuesta: 'En efectivo o por transferencia. Todos los precios están en pesos colombianos.',
 };
 
+const cumpleanos = `Sí. Los paquetes traen el local privado, torneo de videojuegos y challenge del simulador, para hasta ${Math.max(...paquetes.map((p) => p.personas))} personas. La torta la pueden traer ustedes, y cada fiesta se cotiza.`;
+
 export const preguntas = {
   inicio: [
     {
@@ -50,6 +52,11 @@ export const preguntas = {
       respuesta:
         'No hace falta: llegas, pagas tus horas y juegas. Para fines de semana y festivos es mejor apartar con anticipación, y para grupos grandes o torneos escríbenos antes por WhatsApp.',
       enlace: { texto: 'Aparta tu estación', href: '/#reservas' },
+    },
+    {
+      pregunta: '¿Se puede celebrar un cumpleaños?',
+      respuesta: cumpleanos,
+      enlace: { texto: 'Ver los paquetes de fiesta', href: '/fiestas/' },
     },
     {
       pregunta: '¿Qué es el Pase VOID?',
@@ -97,6 +104,7 @@ export const preguntas = {
     donde,
   ],
   fiestas: [
+    { pregunta: '¿Puedo celebrar un cumpleaños en Void Arcade?', respuesta: `${cumpleanos} Un anfitrión VOID dirige la fiesta de principio a fin.` },
     {
       pregunta: '¿Cuánto cuesta una fiesta?',
       respuesta: 'Cada evento se cotiza según el grupo, las horas y lo que quieras incluir. Escríbenos por WhatsApp y te pasamos el valor.',

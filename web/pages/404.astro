@@ -1,6 +1,7 @@
 ---
 // Error 404: "Game over" con opción de continuar.
 import Base from '../layouts/Base.astro';
+import Movimiento from '../components/Movimiento.astro';
 import '../styles/secciones/escena.css';
 import '../styles/error.css';
 import { whatsapp } from '../data/negocio';
@@ -23,6 +24,7 @@ import { whatsapp } from '../data/negocio';
         <a class="btn btn--primary btn--lg" href="/">Sí, ir al inicio</a>
         <a class="btn btn--ghost btn--lg" href={whatsapp()} target="_blank" rel="noopener">Pedir ayuda por WhatsApp</a>
       </div>
+      <Movimiento />
     </div>
     <div class="reparto" aria-hidden="true">
       <span class="sprite cuadros npc npc--3"></span>

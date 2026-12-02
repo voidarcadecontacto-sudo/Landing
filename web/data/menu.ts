@@ -22,7 +22,6 @@ export const cocina: Categoria = {
     { nombre: 'Hamburguesa', precio: 15000 },
     { nombre: 'Perro Caliente', precio: 15000 },
     { nombre: 'Ramen Buldak', precio: 20000 },
-    { nombre: 'Ramen Buldak 2', precio: 20000 },
   ],
 };
 

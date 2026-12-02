@@ -101,7 +101,7 @@ echo "→ Código de la API (las migraciones nuevas se aplican solas)"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 # package.json: Node necesita saber que api/*.js son módulos.
 echo '{"type":"module"}' > "$TMP/package.json"
-mkdir "$TMP/infra"; cp infra/lambda.mjs infra/base.mjs "$TMP/infra/"; cp -R api migrations "$TMP/"
+mkdir "$TMP/infra"; cp infra/lambda.mjs infra/base.mjs infra/evento.mjs "$TMP/infra/"; cp -R api migrations "$TMP/"
 (cd "$TMP" && zip -qrX api.zip package.json api migrations infra -x '*.DS_Store')
 FUNCION=$(salida "$WEB" FuncionNombre)
 aws lambda update-function-code --function-name "$FUNCION" --zip-file "fileb://$TMP/api.zip" >/dev/null
@@ -110,15 +110,18 @@ aws lambda wait function-updated-v2 --function-name "$FUNCION"
 echo "→ Archivos de la página"
 BUCKET="s3://$(salida "$WEB" SitioBucket)"
 SIEMPRE='public, max-age=0, must-revalidate'
-MES='public, max-age=2592000'
+DIA='public, max-age=86400'
 ANIO='public, max-age=31536000, immutable'
 # Cada llamada sube solo lo suyo; lo ya subido por una anterior se salta.
 # Primero lo que usan las páginas y de último las páginas.
 subir() { aws s3 sync "$DIST" "$BUCKET" --only-show-errors --exclude '*' "$@"; }
 subir --include 'assets/*.woff2' --content-type font/woff2 --cache-control "$ANIO"
 subir --include 'assets/*' --exclude '*.DS_Store' --cache-control "$ANIO"
-subir --include 'img/*.webp' --include 'video/*.webp' --content-type image/webp --cache-control "$MES"
-subir --include 'img/*' --include 'video/*' --exclude '*.DS_Store' --cache-control "$MES"
+# Fotos y videos (unos 2 MB) se copian siempre: sync se salta los que no cambiaron y se quedarían
+# con la caché de la publicación anterior.
+copiar() { aws s3 cp "$DIST" "$BUCKET" --recursive --only-show-errors --exclude '*' "$@"; }
+copiar --include 'img/*.webp' --include 'video/*.webp' --content-type image/webp --cache-control "$DIA"
+copiar --include 'img/*' --include 'video/*' --exclude '*.webp' --exclude '*.DS_Store' --cache-control "$DIA"
 subir --include '*.webmanifest' --content-type application/manifest+json --cache-control "$SIEMPRE"
 subir --include '*.txt' --content-type 'text/plain; charset=utf-8' --cache-control "$SIEMPRE"
 subir --include '*.html' --content-type 'text/html; charset=utf-8' --cache-control "$SIEMPRE"

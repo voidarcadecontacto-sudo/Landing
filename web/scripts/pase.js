@@ -142,6 +142,14 @@
       .catch(function () { return { ok: false, status: 0, data: null }; });
   }
 
+  // La API siempre contesta JSON: los datos o { error }. Un 404 en HTML viene del servidor de la
+  // página: ahí no hay API. Eso no dice nada del jugador.
+  function servicioCaido(r) {
+    if (r.status >= 500) return true;
+    if (r.status === 0 || r.status === 429) return false; // sin internet o muchas consultas: llevan su propio mensaje
+    return !(r.data && (r.ok ? r.data.code : r.data.error));
+  }
+
   /* ---------- 1. Temporada ---------- */
 
   function pintarTemporada() {
@@ -227,7 +235,8 @@
       var r = res[0];
       ocupado(false);
 
-      if (r.ok && r.data) {
+      var caido = servicioCaido(r);
+      if (r.ok && !caido) {
         estado.actual = r.data;
         memoria.guardar(r.data.code);
         ponerQEnUrl(r.data.code);
@@ -240,31 +249,36 @@
         return;
       }
 
-      // Lo guardado o lo que vino en el enlace ya no sirve: se olvida.
-      if (origen !== 'formulario' && (r.status === 404 || r.status === 400)) memoria.borrar();
-      // La URL nunca debe apuntar a un pase distinto del que se ve en pantalla.
-      ponerQEnUrl('');
+      // Solo se olvida lo guardado si la API contestó que ESE jugador no existe: un enlace ajeno
+      // dañado no borra el código propio.
+      var noExiste = !caido && (r.status === 404 || r.status === 400);
+      if (noExiste && memoria.leer() === q.toUpperCase()) memoria.borrar();
+      // La URL nunca debe apuntar a un pase distinto del que se buscó. Si falló el servicio o la
+      // red, el código se deja para poder recargar (un teléfono o un @ nunca quedan en la URL).
+      ponerQEnUrl(!noExiste && /^v[-\s]?\d+$/i.test(q) ? q : '');
       estado.actual = null;
       marcarEnRanking();
       recordado.hidden = true;
 
-      if (r.status === 400) {
+      if (noExiste && r.status === 400) {
         seccion.hidden = true;
         mostrarErrorCampo((r.data && r.data.error) || 'Revisa lo que escribiste e inténtalo de nuevo.');
         input.focus();
         return;
       }
-      if (r.status === 404) {
+      if (noExiste) {
         abrirResultado('Resultado de tu consulta', noEncontrado(q), false);
         anuncio.textContent = 'No encontramos ese jugador. Pide en caja que te registren.';
         if (origen === 'formulario') llevarAlResultado();
         return;
       }
-      var msg = r.status === 0
-        ? 'No pudimos conectarnos. Revisa tu internet e inténtalo de nuevo.'
-        : r.status === 429
-          ? 'Hiciste muchas consultas seguidas. Espera un momento e inténtalo de nuevo.'
-          : (r.data && r.data.error) || 'Algo falló de nuestro lado. Inténtalo de nuevo en un momento.';
+      var msg = caido
+        ? 'El Pase VOID no está disponible en este momento. Vuelve en un rato o pregunta en caja: tus sellos no se borran.'
+        : r.status === 0
+          ? 'No pudimos conectarnos. Revisa tu internet e inténtalo de nuevo.'
+          : r.status === 429
+            ? 'Hiciste muchas consultas seguidas. Espera un momento e inténtalo de nuevo.'
+            : (r.data && r.data.error) || 'Algo falló de nuestro lado. Inténtalo de nuevo en un momento.';
       estado.ultimaQ = q;
       abrirResultado('No pudimos consultar tu pase', fallo(msg), false);
       anuncio.textContent = msg;
@@ -357,16 +371,17 @@
         bandera = '<span class="slot__flag"></span>';
       }
 
+      // Debajo de cada casilla va qué sello es: las fechas de visita no son públicas.
       var sello;
-      var fecha = '';
+      var pie;
       if (s) {
         var horas = s.kind === 'horas';
         sello = dibujo(horas ? 'sello-horas' : 'sello-comida', 32, 'sello sello--puesto');
-        fecha = fechaCorta(s.date);
-        etiqueta += 'sello de ' + (horas ? 'horas' : 'comida') + ' del ' + fechaLarga(s.date) + '.';
+        pie = horas ? 'Horas' : 'Comida';
+        etiqueta += 'sello de ' + pie.toLowerCase() + '.';
       } else {
         sello = dibujo('sello-vacio', 32, 'sello');
-        fecha = String(n);
+        pie = String(n);
         etiqueta += 'vacía.';
       }
       if (premio) {
@@ -374,7 +389,7 @@
           (ESTADO_PREMIO[card ? card['prize' + n] : 'bloqueado'] || ESTADO_PREMIO.bloqueado).texto.toLowerCase() + '.';
       }
       slots += '<li class="slot' + (premio ? ' slot--prize' : '') + '" aria-label="' + esc(etiqueta) + '">' +
-        bandera + sello + '<span class="slot__date" aria-hidden="true">' + esc(fecha) + '</span></li>';
+        bandera + sello + '<span class="slot__pie" aria-hidden="true">' + pie + '</span></li>';
     }
 
     var meta = card ? 'Tarjeta n.º ' + card.seq + ' · ' + plural(card.total != null ? card.total : sellos.length, 'sello', 'sellos') + ' de 5' : 'Sin tarjeta activa';
@@ -387,7 +402,6 @@
       '</div>' +
       (card ? '<div class="pass__state">' + estadoTarjeta(card, hoy, cierre) + '</div>' : '') +
       '<ol class="pass__slots">' + slots + '</ol>' +
-      '<ul class="pass__legend" aria-hidden="true"><li>' + dibujo('sello-horas', 32) + 'Horas</li><li>' + dibujo('sello-comida', 32) + 'Comida</li></ul>' +
       '<ul class="pass__prizes">' + premioFila(3, card) + premioFila(5, card) + '</ul>' +
       '</article>';
   }
@@ -463,7 +477,7 @@
     } else if (h.rewardPending) {
       cab = 'Tienes 1 hora gratis';
       badge = '<span class="badge badge--accent">Pendiente</span>';
-      texto = 'Es por tu historia de Instagram. Úsala hasta el ' + esc(fechaLarga(h.expiresOn)) + ', según la disponibilidad de consolas.';
+      texto = 'Es por tu historia de Instagram. Úsala dentro de los 7 días después de publicarla, según la disponibilidad de consolas. La fecha exacta te la dicen en caja.';
     } else if (h.used) {
       cab = 'Historia de esta semana';
       badge = '<span class="badge badge--ok">Usada</span>';
@@ -562,7 +576,9 @@
         var inicio = estado.programa.start;
         rankingCuerpo.innerHTML = '<p class="board__empty marco">' + (estado.hoy < inicio
           ? 'El ranking arranca el ' + esc(fechaLarga(inicio)) + ' con los primeros sellos de la temporada.'
-          : 'Todavía nadie suma sellos. El primer sello te pone de primero.') + '</p>';
+          : estado.hoy > estado.programa.end
+            ? 'La temporada terminó. Gracias por jugar.'
+            : 'Todavía nadie suma sellos. El primer sello te pone de primero.') + '</p>';
       });
       rankingActualizado.textContent = '';
       return;

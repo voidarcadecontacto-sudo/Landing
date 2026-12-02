@@ -205,10 +205,11 @@ export function nombreCorto(nombre) {
 
 /**
  * Alias para el ranking y la consulta pública. Nunca muestra datos completos.
- * Menores: "Jugador V-0012". Con Instagram: "@dav***". Sin Instagram: "David R.".
+ * Menores: "Jugador V-00**" (el código completo es su llave de consulta).
+ * Con Instagram: "@dav***". Sin Instagram: "David R.".
  */
 export function aliasPublico(jugador) {
-  if (jugador.is_minor) return `Jugador ${jugador.code}`;
+  if (jugador.is_minor) return `Jugador ${String(jugador.code).slice(0, -2)}**`;
   if (jugador.ig) {
     const visibles = Math.min(3, Math.max(1, jugador.ig.length - 1));
     return `@${jugador.ig.slice(0, visibles)}***`;
@@ -341,7 +342,7 @@ export function vistaTarjeta(tarjeta, sellosTarjeta, canjesTarjeta, hoy, finTemp
     status: estado,
     stamps: sellosTarjeta
       .filter((s) => !s.voided_at)
-      .map((s) => ({ kind: s.kind, date: s.visit_date })),
+      .map((s) => ({ kind: s.kind, date: s.visit_date })), // la consulta pública quita la fecha
     total,
     comida,
     horas,
@@ -519,15 +520,47 @@ export function pinValido(pin) {
   return typeof pin === 'string' && /^\d{4,8}$/.test(pin);
 }
 
-/** PIN nuevo (setup, empleado nuevo o reset): 6 a 8 dígitos. */
-export const PIN_NUEVO_MIN = 6;
+export const MENSAJE_PIN_NUEVO =
+  'Elige otro PIN: de 6 a 8 dígitos, sin repetir (111111), sin secuencias (123456) y que no sea una fecha ni un patrón del teclado.';
+
+// Los más usados que las reglas de abajo no atrapan.
+const PIN_DEBILES = new Set([
+  '102030', '10203040', '112358', '123457', '123465', '1234321', '12344321', '1234560', '135790', '142536',
+  '147896', '14789632', '12369874', '246810', '314159',
+]);
+// Dos líneas del teclado, en cualquier sentido: 123789, 147258, 159753.
+const PIN_TECLADO = /^(123|456|789|147|258|369|159|357|321|654|987|741|852|963|951|753){2}$/;
+const PIN_GRUPOS = /^(?:(?:(\d)\1)+|(?:(\d)\2\2)+)$/; // 112233, 222333
+
+const DD = '(0[1-9]|[12]\\d|3[01])';
+const MM = '(0[1-9]|1[0-2])';
+const AAAA = '(19|20)\\d\\d';
+/** Fechas de 6 u 8 dígitos: DDMMAA, AAMMDD, MMAAAA, AAAAMM, DDMMAAAA y AAAAMMDD. */
+const PIN_FECHA = new RegExp(
+  `^(${DD}${MM}\\d\\d|\\d\\d${MM}${DD}|${MM}${AAAA}|${AAAA}${MM}|${DD}${MM}${AAAA}|${AAAA}${MM}${DD})$`,
+);
+
+/** PIN nuevo (setup, empleado nuevo, reset o reactivación): 6 a 8 dígitos y difícil de adivinar. */
 export function pinNuevoValido(pin) {
-  return typeof pin === 'string' && /^\d{6,8}$/.test(pin);
+  if (typeof pin !== 'string' || !/^\d{6,8}$/.test(pin)) return false;
+  if (PIN_DEBILES.has(pin) || [PIN_FECHA, PIN_TECLADO, PIN_GRUPOS].some((r) => r.test(pin))) return false;
+  if (/^(\d{1,4})\1+$/.test(pin)) return false; // 111111, 121212, 123123, 12341234
+  if ([...pin].some((d) => pin.replaceAll(d, '').length === 1)) return false; // 000001, 100000
+  // Mismo salto entre todos los dígitos: 123456, 654321, 890123.
+  const salto = (i) => (pin[i] - pin[i - 1] + 10) % 10;
+  return [...pin].some((_, i) => i > 1 && salto(i) !== salto(1));
 }
 
 export function normalizarIniciales(entrada) {
-  const s = String(entrada ?? '').trim().toUpperCase();
+  if (typeof entrada !== 'string') return null; // llega de un formulario público: puede ser cualquier cosa
+  const s = entrada.trim().toUpperCase();
   return /^[A-ZÁÉÍÓÚÑ]{1,4}$/.test(s) ? s : null;
+}
+
+/** Para comparar iniciales: sin mayúsculas ni tildes ("áp" = "AP"). null si no son válidas. */
+export function claveIniciales(entrada) {
+  const s = normalizarIniciales(entrada);
+  return s && s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
 export function normalizarNombre(entrada) {

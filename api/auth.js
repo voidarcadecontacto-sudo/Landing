@@ -1,20 +1,35 @@
-// Autenticación del staff: PIN con PBKDF2, sesiones por cookie y bloqueo por IP.
+// Autenticación del staff: iniciales + PIN con PBKDF2, sesiones por cookie y límite de intentos.
 // Los tiempos de sesión y de bloqueo usan el reloj real (nunca DEV_NOW).
 //
-// Bloqueo de PIN: cada intento se RESERVA antes de calcular el PBKDF2, con un solo
-// INSERT condicionado (atómico en SQLite). Así las peticiones en paralelo no pueden
-// saltarse el límite. Límites: 5 intentos / 15 min por red (IPv4 completa, IPv6 /64)
-// y 30 intentos fallidos / 15 min entre todas las redes (frena la rotación de IPs).
+// Límite de intentos ("device cookies" de OWASP): quien entra bien deja marcado ese aparato.
+// Los aparatos conocidos tienen sus propios contadores, así que los fallos de un desconocido
+// (aunque esté en el mismo wifi y sepa las iniciales) nunca dejan a la caja sin ingreso.
+// Cada intento se RESERVA antes de calcular el PBKDF2, con un solo INSERT condicionado
+// (atómico en SQLite): las peticiones en paralelo no pueden saltarse el límite.
 
 import { HttpError } from './http.js';
+import { claveIniciales } from './reglas.js';
 
 const ITERACIONES = 100000; // no cambiar: los PIN guardados dependen de este número
 const BYTES_SAL = 16;
 export const COOKIE = 'void_staff';
 export const DURACION_SESION_S = 12 * 60 * 60; // 12 horas
-export const MAX_FALLOS = 5;
-export const MAX_FALLOS_GLOBAL = 30;
-const VENTANA_FALLOS_MS = 15 * 60 * 1000; // 15 minutos
+export const COOKIE_EQUIPO = 'void_equipo';
+const DIAS_EQUIPO = 180; // sin usarse en este tiempo, el aparato deja de ser conocido
+const MAX_EQUIPOS = 20; // por persona, los más recientes: un navegador que borra cookies no llena la base
+
+const CUARTO = 15 * 60 * 1000; // 15 minutos
+const DIA = 24 * 60 * 60 * 1000;
+// Topes de intentos fallidos por clase de aparato: [se cuentan por, máximo, ventana].
+const TOPES = {
+  // Esa misma cuenta ya entró desde este aparato.
+  propio: [[['device', 'account'], 5, CUARTO], [['device', 'account'], 30, DIA]],
+  // Aparato de otra persona del equipo (la tableta de caja, para alguien nuevo).
+  equipo: [[['account'], 5, CUARTO], [['account'], 20, DIA]],
+  // Aparato desconocido: por red, por cuenta y un freno global (quien rota direcciones).
+  nuevo: [[['ip'], 5, CUARTO], [['account'], 10, CUARTO], [['account'], 50, DIA], [[], 30, CUARTO]],
+};
+const SAL_FALSA = '00'.repeat(BYTES_SAL);
 
 const enc = new TextEncoder();
 
@@ -55,12 +70,17 @@ export async function verificarPin(pin, hash, salt) {
   return igualesSeguro(calculado.hash, hash);
 }
 
-/** Busca entre los empleados activos el dueño del PIN. */
-export async function staffConPin(empleados, pin) {
-  for (const e of empleados) {
-    if (await verificarPin(pin, e.pin_hash, e.pin_salt)) return e;
+/**
+ * Dueño del PIN entre las cuentas con esas iniciales (casi siempre una). Si no hay ninguna
+ * calcula igual un PBKDF2: el tiempo de respuesta no revela qué iniciales existen.
+ */
+export async function staffConPin(cuentas, pin) {
+  let dueno = null;
+  for (const e of cuentas) {
+    if (await verificarPin(pin, e.pin_hash, e.pin_salt)) dueno ??= e;
   }
-  return null;
+  if (!cuentas.length) await hashPin(pin, SAL_FALSA);
+  return dueno;
 }
 
 export async function sha256Hex(texto) {
@@ -79,6 +99,11 @@ export function cookieSesion(token) {
 
 export function cookieBorrada() {
   return `${COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`;
+}
+
+/** Solo viaja a la API del equipo. Es aleatoria: no dice nada de la persona. */
+export function cookieEquipo(token) {
+  return `${COOKIE_EQUIPO}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/api/staff; Max-Age=${DIAS_EQUIPO * 24 * 60 * 60}`;
 }
 
 export function leerCookie(request, nombre = COOKIE) {
@@ -147,48 +172,98 @@ export async function cerrarSesion(db, request) {
   if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256Hex(token)).run();
 }
 
-// ── Bloqueo por intentos (5 en 15 minutos por red, 30 en total) ────────────
+// ── Aparatos conocidos ─────────────────────────────────────────────────────
+
+/** Hash de la cookie del aparato, o null si no trae. */
+export async function hashEquipo(request) {
+  const token = leerCookie(request, COOKIE_EQUIPO);
+  return token ? sha256Hex(token) : null;
+}
+
+/** { clase: 'propio' | 'equipo' | 'nuevo', equipo } de quien intenta entrar a `cuenta`. */
+export async function claseDeAparato(db, request, cuenta) {
+  const equipo = await hashEquipo(request);
+  if (!equipo) return { clase: 'nuevo', equipo: null };
+  const { results } = await db
+    .prepare(
+      `SELECT s.initials FROM staff_devices d JOIN staff s ON s.id = d.staff_id
+        WHERE d.token_hash = ? AND d.last_at > ? AND s.active = 1`,
+    )
+    .bind(equipo, new Date(Date.now() - DIAS_EQUIPO * DIA).toISOString())
+    .all();
+  if (!results.length) return { clase: 'nuevo', equipo: null };
+  return { clase: results.some((s) => claveIniciales(s.initials) === cuenta) ? 'propio' : 'equipo', equipo };
+}
 
 /**
- * Reserva un intento de PIN (o de clave de setup) ANTES de verificarlo. La
- * reserva queda como fallo hasta que el intento salga bien (limpiarFallos).
- * Lanza 429 sin gastar PBKDF2 si la red o el total ya llegaron al límite.
+ * Marca el aparato como conocido para ese empleado y devuelve la cookie. Solo se reutiliza un
+ * token que ya era conocido: el navegador nunca elige el suyo.
  */
-export async function reservarIntento(db, ip) {
+export async function recordarEquipo(db, request, staffId, conocido) {
+  const token = conocido ? leerCookie(request, COOKIE_EQUIPO) : tokenAleatorio();
   const ahora = Date.now();
-  const desde = new Date(ahora - VENTANA_FALLOS_MS).toISOString();
-  const res = await db.batch([
-    db.prepare('DELETE FROM login_attempts WHERE at < ?').bind(new Date(ahora - 24 * 60 * 60 * 1000).toISOString()),
+  await db.batch([
+    db.prepare('DELETE FROM staff_devices WHERE last_at < ?').bind(new Date(ahora - DIAS_EQUIPO * DIA).toISOString()),
+    db
+      .prepare('INSERT OR REPLACE INTO staff_devices (token_hash, staff_id, last_at) VALUES (?, ?, ?)')
+      .bind(await sha256Hex(token), staffId, new Date(ahora).toISOString()),
     db
       .prepare(
-        `INSERT INTO login_attempts (ip, at)
-         SELECT ?1, ?2
-          WHERE (SELECT COUNT(*) FROM login_attempts WHERE ip = ?1 AND at > ?3) < ?4
-            AND (SELECT COUNT(*) FROM login_attempts WHERE at > ?3) < ?5`,
+        `DELETE FROM staff_devices WHERE staff_id = ?1 AND token_hash NOT IN
+           (SELECT token_hash FROM staff_devices WHERE staff_id = ?1 ORDER BY last_at DESC LIMIT ?2)`,
       )
-      .bind(ip, new Date(ahora).toISOString(), desde, MAX_FALLOS, MAX_FALLOS_GLOBAL),
+      .bind(staffId, MAX_EQUIPOS),
   ]);
-  if (res[1].meta.changes === 1) return;
-  const propios = await db
-    .prepare('SELECT COUNT(*) AS n FROM login_attempts WHERE ip = ? AND at > ?')
-    .bind(ip, desde)
-    .first();
-  if (propios.n >= MAX_FALLOS) {
-    throw new HttpError(429, 'Demasiados intentos con PIN incorrecto. Espera 15 minutos e intenta de nuevo.');
+  return cookieEquipo(token);
+}
+
+// ── Límite de intentos ─────────────────────────────────────────────────────
+
+/**
+ * Reserva un intento ANTES de verificar el PIN y devuelve su id. La reserva queda como fallo
+ * salvo que el intento salga bien (liberarIntento). Lanza 429 sin gastar PBKDF2 si algún tope
+ * de esa clase de aparato ya se llenó.
+ */
+export async function reservarIntento(db, { clase, equipo, cuenta, ip }) {
+  const ahora = Date.now();
+  const iso = (ms) => new Date(ms).toISOString();
+  const valorDe = { ip, device: equipo, account: cuenta };
+  const condiciones = [];
+  const valores = [clase, ip, equipo, cuenta, iso(ahora)];
+  for (const [columnas, max, ventana] of TOPES[clase]) {
+    const filtro = columnas.map((c) => ` AND ${c} = ?`).join('');
+    condiciones.push(`(SELECT COUNT(*) FROM login_attempts WHERE kind = ? AND at > ?${filtro}) < ?`);
+    valores.push(clase, iso(ahora - ventana), ...columnas.map((c) => valorDe[c]), max);
   }
-  console.warn(`Pase VOID: ingreso al panel pausado, más de ${MAX_FALLOS_GLOBAL} intentos de PIN fallidos en 15 minutos.`);
+  const res = await db.batch([
+    db.prepare('DELETE FROM login_attempts WHERE at < ?').bind(iso(ahora - DIA)),
+    db
+      .prepare(
+        `INSERT INTO login_attempts (kind, ip, device, account, at)
+         SELECT ?, ?, ?, ?, ? WHERE ${condiciones.join(' AND ')} RETURNING rowid AS id`,
+      )
+      .bind(...valores),
+  ]);
+  const reserva = res[1].results[0];
+  if (reserva) return reserva.id;
+  console.warn(`Pase VOID: ingreso frenado por demasiados intentos fallidos (aparato ${clase}).`);
   throw new HttpError(
     429,
-    'El ingreso al panel está pausado por demasiados intentos con PIN incorrecto. Espera 15 minutos. Las sesiones ya abiertas siguen funcionando.',
+    clase === 'nuevo'
+      ? 'Hay demasiados intentos fallidos desde aparatos nuevos. Espera 15 minutos o entra desde la caja u otro aparato donde el equipo ya haya ingresado.'
+      : 'Demasiados intentos con el PIN incorrecto en esta cuenta. Espera 15 minutos. Si sigue frenada u olvidaste tu PIN, pídele uno nuevo a un admin: con ese entras de una vez.',
   );
 }
 
-/** Borra los intentos de esa red (incluida la reserva del intento que salió bien). */
-export async function limpiarFallos(db, ip) {
-  await db.prepare('DELETE FROM login_attempts WHERE ip = ?').bind(ip).run();
+/**
+ * Borra solo la reserva del intento que salió bien. Los fallos anteriores siguen contando:
+ * así nadie puede alternar su propio PIN con intentos sobre la cuenta de otra persona.
+ */
+export async function liberarIntento(db, id) {
+  await db.prepare('DELETE FROM login_attempts WHERE rowid = ?').bind(id).run();
 }
 
-// ── Límite de uso genérico (consulta pública, cambios de PIN) ──────────────
+// ── Límite de uso genérico (consulta pública) ──────────────────────────────
 
 /**
  * Consume un cupo del balde `bucket`: máximo `max` usos por `ventanaMs`.

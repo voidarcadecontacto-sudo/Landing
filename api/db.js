@@ -3,6 +3,7 @@
 import {
   aliasPublico,
   claveEstacion,
+  claveIniciales,
   estadoHistoria,
   estadoTarjeta,
   inicioDiaBogotaUtc,
@@ -25,8 +26,14 @@ export async function contarStaff(db) {
   return (await db.prepare('SELECT COUNT(*) AS n FROM staff').first()).n;
 }
 
-export async function staffActivos(db) {
-  return (await db.prepare('SELECT * FROM staff WHERE active = 1 ORDER BY id').all()).results;
+/**
+ * Empleados activos con esas iniciales. Debería ser uno; si la base vieja las tiene
+ * repetidas son varios y el PIN decide quién entra.
+ */
+export async function staffConIniciales(db, iniciales) {
+  const { results } = await db.prepare('SELECT * FROM staff WHERE active = 1 ORDER BY id').all();
+  const clave = claveIniciales(iniciales);
+  return results.filter((s) => claveIniciales(s.initials) === clave);
 }
 
 export async function staffPorId(db, id) {
@@ -65,8 +72,13 @@ export async function contarAdminsActivos(db) {
   return (await db.prepare("SELECT COUNT(*) AS n FROM staff WHERE active = 1 AND role = 'admin'").first()).n;
 }
 
-/** Aplica cambios { active?, role?, hash?, salt? } y cierra sesiones si se desactiva o cambia el PIN. */
-export async function actualizarStaff(db, id, cambios) {
+/**
+ * Aplica cambios { active?, role?, initials?, hash?, salt? } a `actual` (la fila de hoy). Si se
+ * desactiva o cambia el PIN, cierra sus sesiones y olvida sus aparatos conocidos, salvo el que hace
+ * el cambio (`equipo`).
+ */
+export async function actualizarStaff(db, actual, cambios, equipo = null) {
+  const { id } = actual;
   const stmts = [];
   if (cambios.active !== undefined) {
     stmts.push(db.prepare('UPDATE staff SET active = ? WHERE id = ?').bind(cambios.active ? 1 : 0, id));
@@ -74,11 +86,25 @@ export async function actualizarStaff(db, id, cambios) {
   if (cambios.role !== undefined) {
     stmts.push(db.prepare('UPDATE staff SET role = ? WHERE id = ?').bind(cambios.role, id));
   }
+  if (cambios.initials !== undefined) {
+    stmts.push(db.prepare('UPDATE staff SET initials = ? WHERE id = ?').bind(cambios.initials, id));
+  }
   if (cambios.hash !== undefined) {
     stmts.push(db.prepare('UPDATE staff SET pin_hash = ?, pin_salt = ? WHERE id = ?').bind(cambios.hash, cambios.salt, id));
   }
   if (cambios.active === false || cambios.hash !== undefined) {
     stmts.push(db.prepare('DELETE FROM sessions WHERE staff_id = ?').bind(id));
+    const salvo = cambios.active === false ? '' : equipo || '';
+    stmts.push(db.prepare('DELETE FROM staff_devices WHERE staff_id = ? AND token_hash <> ?').bind(id, salvo));
+  }
+  if (cambios.hash !== undefined) {
+    // Los fallos eran contra el PIN viejo: con el nuevo se entra de una vez en los aparatos del
+    // equipo. Los de aparatos nuevos no se tocan, porque sostienen el freno global.
+    stmts.push(
+      db
+        .prepare("DELETE FROM login_attempts WHERE kind IN ('propio', 'equipo') AND account IN (?, ?)")
+        .bind(claveIniciales(actual.initials), claveIniciales(cambios.initials ?? actual.initials)),
+    );
   }
   if (stmts.length) await db.batch(stmts);
 }
@@ -95,34 +121,37 @@ export function vistaJugador(p) {
     isMinor: Boolean(p.is_minor),
     alias: aliasPublico(p),
     createdAt: p.created_at,
+    consentAt: p.consent_at, // null = registrado antes de pedir la autorización
   };
 }
 
+/** Un jugador con los datos borrados ya no existe para la API: solo quedan sus conteos. */
 export async function jugadorPorId(db, id) {
-  return db.prepare('SELECT * FROM players WHERE id = ?').bind(id).first();
+  return db.prepare('SELECT * FROM players WHERE id = ? AND deleted_at IS NULL').bind(id).first();
 }
 
 export async function jugadorPorCampo(db, campo, valor) {
   const columnas = { phone: 'phone', ig: 'ig', code: 'code' };
   const col = columnas[campo];
   if (!col || !valor) return null;
-  return db.prepare(`SELECT * FROM players WHERE ${col} = ?`).bind(valor).first();
+  return db.prepare(`SELECT * FROM players WHERE ${col} = ? AND deleted_at IS NULL`).bind(valor).first();
 }
 
 /** Búsqueda del staff por nombre, teléfono, ig o código (máx. 20). */
 export async function buscarJugadores(db, { texto, digitos, ig, codigo }) {
   if (!texto) {
-    const { results } = await db.prepare('SELECT * FROM players ORDER BY id DESC LIMIT 20').all();
+    const { results } = await db.prepare('SELECT * FROM players WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 20').all();
     return results;
   }
   const escapar = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
   const { results } = await db
     .prepare(
       `SELECT * FROM players
-        WHERE name LIKE ?1 ESCAPE '\\'
-           OR (?2 <> '' AND phone LIKE ?2 ESCAPE '\\')
-           OR (?3 <> '' AND ig LIKE ?3 ESCAPE '\\')
-           OR code = ?4
+        WHERE deleted_at IS NULL
+          AND (name LIKE ?1 ESCAPE '\\'
+               OR (?2 <> '' AND phone LIKE ?2 ESCAPE '\\')
+               OR (?3 <> '' AND ig LIKE ?3 ESCAPE '\\')
+               OR code = ?4)
         ORDER BY (code = ?4) DESC, name
         LIMIT 20`,
     )
@@ -136,14 +165,17 @@ export async function buscarJugadores(db, { texto, digitos, ig, codigo }) {
   return results;
 }
 
-/** Crea jugador + tarjeta 1 en una transacción y le asigna el código V-0000. */
+/**
+ * Crea jugador + tarjeta 1 en una transacción y le asigna el código V-0000. Siempre se llama
+ * con la autorización de datos ya dada: guarda cuándo y quién la registró.
+ */
 export async function crearJugador(db, { name, phone, ig, isMinor, staffId, ahoraIso, hoy, inicioTemporada, finTemporada }) {
   const vence = vencimientoTarjeta(inicioVigencia(hoy, inicioTemporada), finTemporada);
   const stmts = [
     db
       .prepare(
-        `INSERT INTO players (name, phone, ig, is_minor, created_at, created_by)
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO players (name, phone, ig, is_minor, created_at, created_by, consent_at, consent_by)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5, ?6) RETURNING id`,
       )
       .bind(name, phone, ig, isMinor ? 1 : 0, ahoraIso, staffId),
     db
@@ -176,11 +208,73 @@ export async function actualizarJugador(db, id, { name, phone, ig }) {
   await db.batch(stmts);
 }
 
-// ── Tarjetas, sellos y canjes ──────────────────────────────────────────────
-
-export async function tarjetasDe(db, playerId) {
-  return (await db.prepare('SELECT * FROM cards WHERE player_id = ? ORDER BY seq').bind(playerId).all()).results;
+/** Registra la autorización de un jugador creado antes de pedirla. No pisa una que ya exista. */
+export async function registrarAutorizacion(db, id, { staffId, ahoraIso }) {
+  await db
+    .prepare('UPDATE players SET consent_at = ?, consent_by = ? WHERE id = ? AND consent_at IS NULL')
+    .bind(ahoraIso, staffId, id)
+    .run();
 }
+
+// La estación puede traer un nombre (opción "Otra") y ninguna métrica la usa.
+// 'Borrada' no choca con una estación real: esas se guardan en mayúsculas.
+const HISTORIA_BORRADA = "player_id = NULL, ig = NULL, station = 'Borrada', station_key = NULL";
+
+/**
+ * Borra los datos personales de un jugador (o de todos, con id null) y conserva los conteos:
+ * las tarjetas, sellos y canjes quedan sin nombre, teléfono ni Instagram. También limpia lo que es
+ * texto libre (la estación de las historias y los motivos de anulación) y, si se borra todo, la
+ * IP de los ingresos fallidos. No se puede deshacer.
+ */
+export async function borrarDatos(db, id, { staffId, ahoraIso }) {
+  const uno = id !== null;
+  const stmts = [
+    // Antes que el jugador, para alcanzar también las historias sueltas con su Instagram.
+    // Sin jugador ni cuenta, la regla "1 por semana" deja de aplicarles y el índice único no estorba.
+    uno
+      ? db.prepare(`UPDATE stories SET ${HISTORIA_BORRADA} WHERE player_id = ?1 OR ig = (SELECT ig FROM players WHERE id = ?1)`).bind(id)
+      : db.prepare(`UPDATE stories SET ${HISTORIA_BORRADA} WHERE station <> 'Borrada'`),
+    db
+      .prepare(`UPDATE stamps SET void_reason = 'Texto borrado' WHERE void_reason IS NOT NULL${uno ? ' AND player_id = ?' : ''}`)
+      .bind(...(uno ? [id] : [])),
+    db
+      .prepare(
+        `UPDATE players SET name = 'Datos borrados', phone = NULL, ig = NULL, consent_at = NULL, consent_by = NULL,
+                deleted_at = ?, deleted_by = ? WHERE deleted_at IS NULL${uno ? ' AND id = ?' : ''}`,
+      )
+      .bind(ahoraIso, staffId, ...(uno ? [id] : [])),
+  ];
+  if (!uno) stmts.push(db.prepare("UPDATE login_attempts SET ip = ''"));
+  const res = await db.batch(stmts);
+  await compactar(db);
+  return { jugadores: res[2].meta.changes, historias: res[0].meta.changes };
+}
+
+/** Quita la cuenta de Instagram y la estación de una historia de alguien que no tiene pase. */
+export async function borrarCuentaHistoria(db, id) {
+  await db.prepare(`UPDATE stories SET ${HISTORIA_BORRADA} WHERE id = ? AND player_id IS NULL`).bind(id).run();
+  await compactar(db);
+}
+
+/** SQLite deja el texto viejo en los espacios libres del archivo: VACUUM lo reescribe sin él. */
+async function compactar(db) {
+  await db.prepare('VACUUM').run();
+}
+
+/** Cuántos registros siguen con datos personales (para el aviso al terminar la temporada). */
+export async function contarDatos(db, hoy) {
+  return db
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM players WHERE deleted_at IS NULL) AS jugadores,
+              (SELECT COUNT(*) FROM stories WHERE ig IS NOT NULL OR player_id IS NOT NULL) AS historias,
+              (SELECT COUNT(*) FROM stories WHERE (ig IS NOT NULL OR player_id IS NOT NULL)
+                  AND used_at IS NULL AND expires_on >= ?) AS pendientes`,
+    )
+    .bind(hoy)
+    .first();
+}
+
+// ── Tarjetas, sellos y canjes ──────────────────────────────────────────────
 
 /** Tarjeta activa (no completada y no vencida) o null. */
 export async function tarjetaActiva(db, playerId, hoy) {
@@ -431,7 +525,7 @@ export async function ranking(db, { inicio, fin }) {
               COUNT(s.id) AS stamps, MAX(s.created_at) AS reached_at,
               (SELECT COUNT(*) FROM cards c WHERE c.player_id = p.id AND c.completed_at IS NOT NULL) AS cards_completed
          FROM stamps s JOIN players p ON p.id = s.player_id
-        WHERE s.voided_at IS NULL AND s.visit_date BETWEEN ? AND ?
+        WHERE s.voided_at IS NULL AND s.visit_date BETWEEN ? AND ? AND p.deleted_at IS NULL
         GROUP BY p.id`,
     )
     .bind(inicio, fin)
@@ -455,6 +549,7 @@ export async function ranking(db, { inicio, fin }) {
 export async function detalleJugador(db, playerId, { hoy, inicio, fin }) {
   const jugador = await jugadorPorId(db, playerId);
   if (!jugador) return null;
+  const autorizo = jugador.consent_by && (await staffPorId(db, jugador.consent_by));
   const [cardsRes, stampsRes, redRes, storiesRes, rank] = await Promise.all([
     db.prepare('SELECT * FROM cards WHERE player_id = ? ORDER BY seq').bind(playerId).all(),
     db
@@ -497,7 +592,7 @@ export async function detalleJugador(db, playerId, { hoy, inicio, fin }) {
 
   return {
     jugador,
-    player: vistaJugador(jugador),
+    player: { ...vistaJugador(jugador), consentBy: autorizo ? autorizo.initials : null },
     card: activa ? vistaDe(activa) : null,
     // Tarjeta a mostrar al cliente: la activa o, si no hay, la última (vencida/completada).
     currentCard: activa ? vistaDe(activa) : ultima ? vistaDe(ultima) : null,
