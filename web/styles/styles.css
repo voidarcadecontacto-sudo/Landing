@@ -1,0 +1,591 @@
+/* ==========================================================================
+   Void Arcade · base y componentes de TODO el sitio (estilo pixel / arcade)
+
+   Los estilos de cada sección van aparte, en secciones/<seccion>.css, y los importa su
+   componente. Esta hoja es la primera de la página: la sección puede ajustar lo de aquí.
+
+     1. Fuentes   2. Tokens (:root)   3. Base   4. Formas pixeladas
+     5. Componentes   6. Arte (cielo, sprites, banda)   7. Navegación y pie   8. Movimiento
+
+   REGLAS
+   - Nada de border-radius: las esquinas son escalones de --p (el "pixel" de esa pieza).
+   - Titulares, botones, etiquetas y precios: --f-display.
+     Párrafos, notas, preguntas, formularios y panel del equipo: --f-body.
+   - Entradilla (.lead): pixelada solo si tiene 20 palabras o menos y ninguna cifra. Si no,
+     class="lead lead--texto". Lo revisa una prueba.
+   - Con --f-display no uses MAYÚSCULAS sostenidas en frases (solo "VOID ARCADE") ni menos de 15px.
+   - Cero estilos en línea (CSP): tamaños y colores van en clases o variables.
+
+   MARCADO DE EJEMPLO
+     Botón      <a class="btn btn--primary">Ver tarifas</a>   --ghost (crema) --oscuro --danger · --sm --lg --block
+     Titular    <h2 class="title titulo">Juega hoy, <span class="title__accent">gana horas.</span></h2>
+     Placa      <h1 class="title titulo"><span class="placa">Tu turno</span> <span class="title__accent">de jugar.</span></h1>
+     Cabeza     <div class="section__head section__head--centro"> titular + <p class="lead"> </div>
+     Marco      <article class="marco">…</article>   --vivo (borde crema) --acento (borde naranja)
+                colores propios desde el CSS de la sección: --marco (borde) y --relleno (fondo)
+     Foto       <img class="foto-pixel">   recorta las esquinas en escalones
+     Piezas     <ul class="piezas"><li class="pieza marco">…</li> x9</ul>   marco--vivo resalta una
+     Banda      <Ticker />   cinta diagonal con texto en marcha
+     Cielo      <section class="cielo"><img class="sprite cielo__nube cielo__nube--a" …>…</section>
+     Wordmark   <span class="wordmark">Void Arcade</span>   el tamaño lo da font-size
+     Sprite     <img class="sprite sprite--x3" width="32" height="32" alt="">   x2 x3 x4 agrandan
+     Animado    <span class="sprite cuadros sprite--x3 moneda"></span>
+                .moneda { --w: 16px; --h: 16px; --n: 6; background-image: url('/img/pixel/moneda.webp'); }
+     Plegable   <details class="pliega">   --movil: solo se pliega en el celular
+     Fantasma   <p class="fantasma" aria-hidden="true">Otra partida</p>   texto gigante de fondo
+   ========================================================================== */
+
+/* --- 1. Fuentes (OFL, ver fonts/LICENCIAS.txt) -----------------------------
+   En Pixelify Sans el 2 parece 8, el 5 parece S, C/G parecen O, B parece G y F parece P.
+   Esos caracteres ($ % @ 0-9 B C F G) salen de Jersey 10, agrandada para que midan lo mismo. */
+@font-face {
+  font-family: 'Void Pixel';
+  src: url('../fonts/PixelifySans-var.woff2') format('woff2');
+  font-weight: 400 700; font-display: swap;
+}
+@font-face {
+  font-family: 'Void Pixel';
+  src: url('../fonts/Jersey10-numeros.woff2') format('woff2');
+  font-weight: 400 700; font-display: swap; size-adjust: 120%;
+  unicode-range: U+24-25, U+30-39, U+40, U+42-43, U+46-47;
+}
+@font-face {
+  font-family: 'Barlow';
+  src: url('../fonts/Barlow-400.woff2') format('woff2');
+  font-weight: 400; font-display: swap;
+}
+@font-face {
+  font-family: 'Barlow';
+  src: url('../fonts/Barlow-600.woff2') format('woff2');
+  font-weight: 600; font-display: swap;
+}
+
+/* --- 2. Tokens ------------------------------------------------------------ */
+:root {
+  color-scheme: dark;
+
+  /* Fondo y superficies: casi negro cálido. El sitio es oscuro siempre (marca). */
+  --c-bg:          #141110;
+  --c-bg-deep:     #0E0C0B;  /* secciones alternas y pie */
+  --c-surface:     #1D1917;  /* tarjetas */
+  --c-surface-2:   #272220;  /* tarjetas elevadas, campos */
+  --c-surface-3:   #322B28;  /* hover de superficies */
+
+  /* Texto (todos cumplen WCAG AA sobre los fondos de arriba) */
+  --c-ink:         #F6EFE9;
+  --c-ink-soft:    #D2C7BE;
+  --c-ink-mute:    #A99D94;  /* notas, etiquetas */
+
+  /* Acento: el naranja del logo. Es el ÚNICO color de acento del sitio. */
+  --c-accent:      #EB7C4C;
+  --c-accent-hot:  #F69466;  /* hover y brillo */
+  --c-accent-deep: #B9431F;  /* sombra y superficies grandes, nunca texto pequeño */
+  --c-on-accent:   #1A0E08;  /* texto sobre naranja o crema */
+
+  /* Estados */
+  --c-ok:          #6BD69C;
+  --c-warn:        #F2C46B;
+  --c-danger:      #FF8F80;
+
+  --c-marco:       #6B5348;  /* borde de las tarjetas pixeladas */
+
+  /* Tipografía */
+  --f-display: 'Void Pixel', 'Barlow', system-ui, sans-serif;
+  --f-body:    'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fs-sm:   .9375rem;                          /* 15px */
+  --fs-md:   1rem;                              /* 16px */
+  --fs-lg:   1.1875rem;                         /* 19px */
+  --fs-h3:   clamp(1.375rem, 1.2rem + .8vw, 1.75rem);
+  --fs-h2:   clamp(2.125rem, 1.5rem + 2.9vw, 3.5rem);
+  --fs-hero: clamp(2.75rem, 1.4rem + 6.6vw, 6.5rem);
+
+  /* Espacios */
+  --sp-4: 16px; --sp-5: 24px;
+  --sp-section: clamp(72px, 9vw, 120px);
+
+  /* Contenedor */
+  --wrap:   1200px;
+  --gutter: clamp(16px, 4vw, 32px);
+
+  /* Sombra dura, sin desenfoque */
+  --shadow-pop: 0 8px 0 rgba(6, 3, 2, .55);
+
+  /* Capas */
+  --z-nav: 40; --z-float: 50; --z-skip: 60;
+}
+
+/* --- 3. Base -------------------------------------------------------------- */
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 84px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--c-bg);
+  color: var(--c-ink);
+  font-family: var(--f-body);
+  font-size: var(--fs-md);
+  line-height: 1.55;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 { margin: 0; font-family: var(--f-display); font-weight: 600; line-height: 1.1; }
+p, ul, ol, dl, dd, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+img { max-width: 100%; height: auto; display: block; }
+address { font-style: normal; }
+strong { font-weight: 600; color: var(--c-ink); }
+
+a { color: var(--c-accent); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { color: var(--c-accent-hot); }
+::selection { background: var(--c-accent); color: var(--c-on-accent); }
+
+/* Foco visible y consistente en todo lo interactivo */
+:focus-visible { outline: 3px solid var(--c-accent-hot); outline-offset: 3px; }
+
+.skip {
+  position: absolute; left: 8px; top: -60px; z-index: var(--z-skip);
+  background: var(--c-accent); color: var(--c-on-accent);
+  padding: 10px 16px; font-weight: 600; text-decoration: none;
+}
+.skip:focus { top: 8px; color: var(--c-on-accent); }
+
+/* Hoja de iconos (Iconos.astro): no ocupa espacio */
+.iconos { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+.visually-hidden {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* --- 4. Formas pixeladas ---------------------------------------------------
+   La forma va en ::before (y ::after), detrás del contenido: así no se recortan el foco
+   ni lo que sobresale. Las tarjetas de sección de la lista son .marco sin escribir la clase. */
+.btn, .placa, .wa-float, .marco, .card, .stamp-card, .stamp, .pcard, .social__link,
+.hours, .rate, .menu-group--card, .dish, .event, .pack, .place__card, .more__link,
+.season__story, .facts li { position: relative; isolation: isolate; }
+
+.btn::before, .placa::before, .wa-float::before,
+:is(.marco, .card, .stamp-card, .stamp, .pcard, .social__link, .hours, .rate, .menu-group--card, .dish, .event, .pack, .place__card, .more__link, .season__story, .facts li)::before,
+:is(.marco, .card, .stamp-card, .stamp, .pcard, .social__link, .hours, .rate, .menu-group--card, .dish, .event, .pack, .place__card, .more__link, .season__story, .facts li)::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+}
+
+/* Contorno: esquinas de 3 escalones */
+.btn::before, .placa::before, .wa-float::before, .foto-pixel,
+:is(.marco, .card, .stamp-card, .stamp, .pcard, .social__link, .hours, .rate, .menu-group--card, .dish, .event, .pack, .place__card, .more__link, .season__story, .facts li)::before,
+:is(.rate, .menu-group--card, .dish, .event, .pcard, .intro__media) > img, .clip {
+  --q: calc(var(--p, 4px) * 2); --t: calc(var(--p, 4px) * 3);
+  --u: calc(100% - var(--p, 4px)); --v: calc(100% - var(--q)); --w3: calc(100% - var(--t));
+  clip-path: polygon(
+    0 var(--t), var(--p, 4px) var(--t), var(--p, 4px) var(--q), var(--q) var(--q), var(--q) var(--p, 4px), var(--t) var(--p, 4px), var(--t) 0,
+    var(--w3) 0, var(--w3) var(--p, 4px), var(--v) var(--p, 4px), var(--v) var(--q), var(--u) var(--q), var(--u) var(--t), 100% var(--t),
+    100% var(--w3), var(--u) var(--w3), var(--u) var(--v), var(--v) var(--v), var(--v) var(--u), var(--w3) var(--u), var(--w3) 100%,
+    var(--t) 100%, var(--t) var(--u), var(--q) var(--u), var(--q) var(--v), var(--p, 4px) var(--v), var(--p, 4px) var(--w3), 0 var(--w3));
+}
+
+/* Marco de tarjeta: borde de un pixel (--p) y relleno con 2 escalones */
+.marco, .card, .stamp-card, .stamp, .pcard, .social__link, .hours, .rate, .menu-group--card, .dish, .event, .pack, .place__card, .more__link, .season__story, .facts li { --p: 3px; }
+:is(.marco, .card, .stamp-card, .stamp, .pcard, .social__link, .hours, .rate, .menu-group--card, .dish, .event, .pack, .place__card, .more__link, .season__story, .facts li)::before { background: var(--marco, var(--c-marco)); }
+:is(.marco, .card, .stamp-card, .stamp, .pcard, .social__link, .hours, .rate, .menu-group--card, .dish, .event, .pack, .place__card, .more__link, .season__story, .facts li)::after {
+  --q: calc(var(--p) * 2); --u: calc(100% - var(--p)); --v: calc(100% - var(--q));
+  inset: var(--p); background: var(--relleno, var(--c-surface));
+  clip-path: polygon(
+    0 var(--q), var(--p) var(--q), var(--p) var(--p), var(--q) var(--p), var(--q) 0,
+    var(--v) 0, var(--v) var(--p), var(--u) var(--p), var(--u) var(--q), 100% var(--q),
+    100% var(--v), var(--u) var(--v), var(--u) var(--u), var(--v) var(--u), var(--v) 100%,
+    var(--q) 100%, var(--q) var(--u), var(--p) var(--u), var(--p) var(--v), 0 var(--v));
+}
+.marco { padding: clamp(16px, 2.5vw, 24px); }
+.marco--vivo { --marco: var(--c-ink); --relleno: var(--c-surface-3); }
+.marco--acento { --marco: var(--c-accent); }
+
+/* Piezas chicas: una muesca de 3px por esquina */
+.badge, .chip, .countdown__digit, .howto__n, .option span, .muesca {
+  clip-path: polygon(0 3px, 3px 3px, 3px 0, calc(100% - 3px) 0, calc(100% - 3px) 3px, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 3px calc(100% - 3px), 0 calc(100% - 3px));
+}
+
+/* --- 5. Componentes ------------------------------------------------------- */
+
+/* Contenedor */
+.wrap { width: 100%; max-width: calc(var(--wrap) + var(--gutter) * 2); margin: 0 auto; padding-inline: var(--gutter); }
+
+/* Sección */
+.section { padding-block: var(--sp-section); }
+.section--deep { background: var(--c-bg-deep); }
+.section__head { display: grid; gap: var(--sp-4); max-width: 46rem; margin-bottom: clamp(32px, 4vw, 48px); }
+.section__head--centro { margin-inline: auto; justify-items: center; text-align: center; }
+/* Entradilla centrada: líneas parejas, sin una palabra sola al final */
+.section__head--centro .lead, .intro .lead { text-wrap: balance; }
+.section__foot { margin-top: var(--sp-5); }
+
+/* Títulos: blanco, con una parte en naranja */
+.title { font-size: var(--fs-h2); line-height: 1.05; text-wrap: balance; }
+.title__accent { color: var(--c-accent); }
+.titulo { text-align: center; }
+.titulo .title__accent { display: block; }
+
+/* Cartel crema inclinado para la palabra clave del titular */
+.placa {
+  --p: .09em;
+  display: inline-block; padding: .12em .55em .2em; margin-bottom: .12em;
+  color: var(--c-on-accent); transform: rotate(-3deg);
+}
+.placa::before { background: var(--c-ink); }
+
+/* Etiqueta pequeña sobre un título */
+.eyebrow { font-family: var(--f-display); font-weight: 600; font-size: var(--fs-md); color: var(--c-ink-mute); }
+
+.lead { font-family: var(--f-display); font-weight: 600; font-size: var(--fs-lg); line-height: 1.45; color: var(--c-ink-soft); max-width: 34em; text-wrap: pretty; }
+/* Para una entradilla de más de 20 palabras o con cifras */
+.lead--texto { font-family: var(--f-body); font-weight: 400; }
+.body-text { color: var(--c-ink-soft); max-width: 60ch; }
+.note { font-size: var(--fs-sm); line-height: 1.55; color: var(--c-ink-mute); }
+.note a { color: var(--c-accent); }
+
+/* Botones: bisel de dos tonos; al oprimir, el botón se hunde */
+.btn {
+  --btn: var(--c-surface-3); --luz: #4A3B34; --sombra: #000; --p: 4px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 50px; padding: 10px 26px 12px; border: 0; background: none;
+  font-family: var(--f-display); font-weight: 600; font-size: var(--fs-lg); line-height: 1.1;
+  color: var(--c-ink); text-decoration: none; white-space: nowrap; cursor: pointer;
+}
+.btn::before { background: linear-gradient(var(--luz) var(--p), var(--btn) 0 calc(100% - var(--p)), var(--sombra) 0); }
+.btn svg { flex: none; }
+.btn:hover { color: var(--c-ink); --btn: #4A3B34; --luz: var(--c-marco); }
+.btn:active { transform: translateY(4px); --luz: var(--sombra) !important; }
+.btn--primary, .btn--primary:hover, .btn--ghost, .btn--ghost:hover, .btn--danger, .btn--danger:hover { color: var(--c-on-accent); }
+.btn--primary { --btn: var(--c-accent); --luz: #FFC79A; --sombra: var(--c-accent-deep); }
+.btn--primary:hover { --btn: var(--c-accent-hot); --luz: #FFDCC0; }
+.btn--ghost { --btn: #E6DACF; --luz: #FFF; --sombra: #94776A; }
+.btn--ghost:hover { --btn: var(--c-ink); --luz: #FFF; }
+.btn--danger { --btn: var(--c-danger); --luz: #FFC4BB; --sombra: #A32A1A; }
+.btn--danger:hover { --btn: #FFA79A; --luz: #FFD8D2; }
+.btn--sm { --p: 3px; min-height: 44px; padding: 6px 16px 8px; font-size: var(--fs-md); }
+.btn--lg { min-height: 60px; padding-inline: 30px; font-size: 1.3125rem; }
+.btn--block { width: 100%; white-space: normal; text-align: center; }
+.btn[disabled] { opacity: .5; cursor: not-allowed; transform: none; }
+
+/* Tarjeta */
+.card { padding: clamp(20px, 3vw, 32px); }
+.card--raised { --relleno: var(--c-surface-2); }
+.card--accent { --marco: var(--c-accent); }
+.card__title { font-size: var(--fs-h3); }
+
+/* Badge (etiqueta de estado) */
+.badge {
+  display: inline-flex; align-items: center; gap: 6px; width: fit-content;
+  padding: 4px 12px 5px;
+  font-family: var(--f-display); font-weight: 600; font-size: var(--fs-sm); line-height: 1.3;
+  color: var(--c-ink-soft); background: var(--c-surface-3);
+}
+.badge--accent { color: var(--c-on-accent); background: var(--c-accent); }
+.badge--ok     { color: var(--c-ok); background: #1B3A2B; }
+.badge--warn   { color: var(--c-warn); background: #3A2C14; }
+.badge--danger { color: var(--c-danger); background: #3F1D18; }
+
+/* Chip (lista de opciones o etiquetas) */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { padding: 6px 14px; background: var(--c-surface-3); font-size: var(--fs-sm); color: var(--c-ink-soft); }
+a.chip { text-decoration: none; }
+a.chip:hover { color: var(--c-on-accent); background: var(--c-accent); }
+a.chip:focus-visible { outline-offset: -3px; }
+
+/* Formularios · etiqueta arriba, ayuda y error abajo */
+.form { display: grid; gap: var(--sp-5); }
+.field { display: grid; gap: 8px; min-width: 0; }
+.field-row { display: grid; gap: var(--sp-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+.field__label { font-weight: 600; font-size: var(--fs-sm); color: var(--c-ink-soft); }
+.field__hint  { font-size: var(--fs-sm); color: var(--c-ink-mute); }
+.field__error { font-size: var(--fs-sm); color: var(--c-danger); }
+.input {
+  width: 100%; min-width: 0; min-height: 50px; padding: 12px 14px;
+  background: var(--c-surface-2); color: var(--c-ink);
+  border: 3px solid var(--c-marco); border-radius: 0;
+  font: inherit; font-size: var(--fs-md);
+}
+.input::placeholder { color: var(--c-ink-mute); opacity: 1; }
+.input:hover { border-color: #94776A; }
+.input:focus { outline: none; border-color: var(--c-accent); background: var(--c-surface-3); }
+.input:focus-visible { outline: 3px solid var(--c-accent-hot); outline-offset: 2px; }
+.input[aria-invalid="true"] { border-color: var(--c-danger); }
+.fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+.fieldset legend { margin-bottom: 10px; padding: 0; } /* no respeta el gap */
+
+/* Opciones (radios o checkboxes) */
+.options { display: flex; flex-wrap: wrap; gap: 8px; }
+.option { position: relative; cursor: pointer; }
+.option input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.option span {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px;
+  border: 3px solid var(--c-marco);
+  background: var(--c-surface-2); color: var(--c-ink-soft); font-size: var(--fs-sm); font-weight: 600;
+}
+/* El recorte del span se comería el contorno: el foco va en la etiqueta */
+.option:has(input:focus-visible) { outline: 3px solid var(--c-accent-hot); outline-offset: 3px; }
+.option:hover span { border-color: var(--c-accent); color: var(--c-ink); }
+.option input:checked + span { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
+
+/* Tabla */
+.table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: var(--fs-sm); }
+.table th, .table td { padding: 14px 18px; text-align: left; vertical-align: top; }
+.table thead th { font-family: var(--f-display); font-weight: 600; font-size: var(--fs-lg); color: var(--c-ink); background: var(--c-surface-3); }
+.table tbody th { font-weight: 600; color: var(--c-ink); width: 26%; }
+.table td { color: var(--c-ink-soft); }
+.table tbody tr + tr > * { border-top: 3px solid var(--c-surface-2); }
+.table .is-best { color: var(--c-accent); }
+.table .is-none { color: var(--c-ink-mute); }
+
+/* Plegable: <details class="pliega"> sin JavaScript. Con --movil solo se pliega en el celular:
+   desde 640px siempre se ve abierto (en navegadores viejos se abre al tocarlo). */
+.pliega > summary { display: flex; align-items: center; gap: 16px; min-height: 64px; list-style: none; cursor: pointer; }
+.pliega > summary::-webkit-details-marker { display: none; }
+/* Más y menos de 4px de grueso */
+.pliega > summary::after {
+  content: ""; flex: none; width: 20px; height: 20px; margin-left: auto;
+  background: linear-gradient(var(--c-accent) 0 0) 50% / 20px 4px no-repeat, linear-gradient(var(--c-accent) 0 0) 50% / 4px 20px no-repeat;
+}
+.pliega[open] > summary::after { background-size: 20px 4px, 0 0; }
+@supports selector(::details-content) {
+  @media (min-width: 640px) {
+    .pliega--movil::details-content { content-visibility: visible; }
+    .pliega--movil > summary { pointer-events: none; }
+    .pliega--movil > summary::after { content: none; }
+  }
+}
+
+/* Precio */
+.price { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.price__value { font-family: var(--f-display); font-weight: 600; font-size: clamp(1.75rem, 1.4rem + 1vw, 2.25rem); line-height: 1.1; color: var(--c-ink); }
+.price__unit { font-size: var(--fs-sm); color: var(--c-ink-mute); }
+
+/* Lista con viñeta cuadrada */
+.rules { display: grid; gap: 10px; }
+.rules li { position: relative; padding-left: 22px; color: var(--c-ink-soft); }
+.rules li::before { content: ""; position: absolute; left: 2px; top: .5em; width: 8px; height: 8px; background: var(--c-accent); }
+
+/* Tarjeta de sellos del Pase VOID (landing, /pase y /staff).
+   Estados de cada .stamp: vacío (por defecto), --horas, --comida (sello puesto),
+   --prize (casilla de premio: 3 y 5). */
+.stamp-card { --marco: var(--c-accent); --relleno: var(--c-surface-2); padding: clamp(18px, 3vw, 26px); display: grid; gap: 20px; }
+.stamp-card__top { display: flex; align-items: center; gap: 12px; }
+.stamp-card__name { font-family: var(--f-display); font-weight: 600; font-size: 1.375rem; line-height: 1.2; }
+.stamp-card__sub { font-size: var(--fs-sm); color: var(--c-ink-mute); }
+.stamp-card__slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: clamp(6px, 2vw, 12px); }
+.stamp-card__prizes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stamp-card__prizes > div { padding: 10px 12px; background: var(--c-bg-deep); }
+.stamp-card__prizes dt { font-family: var(--f-display); font-weight: 600; font-size: var(--fs-md); color: var(--c-accent); }
+.stamp-card__prizes dd { font-size: var(--fs-sm); color: var(--c-ink); }
+
+.stamp {
+  --relleno: var(--c-bg-deep); --marco: var(--c-marco);
+  aspect-ratio: 1; display: grid; place-items: center;
+  font-family: var(--f-display); font-weight: 600; font-size: clamp(1.125rem, .9rem + 1vw, 1.5rem);
+  color: var(--c-ink-mute);
+}
+.stamp--prize { --marco: var(--c-accent); color: var(--c-accent); }
+.stamp--horas, .stamp--comida { color: var(--c-on-accent); }
+.stamp--horas  { --relleno: var(--c-accent); --marco: #FFC79A; }
+.stamp--comida { --relleno: var(--c-ink); --marco: #94776A; }
+
+/* Carta con foto */
+.pcard { --relleno: var(--c-surface-2); width: 200px; padding: 12px 12px 14px; }
+.pcard img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
+.pcard figcaption { display: grid; gap: 2px; padding: 12px 4px 0; }
+.pcard__name { font-family: var(--f-display); font-weight: 600; font-size: var(--fs-lg); line-height: 1.1; }
+.pcard__meta { font-size: var(--fs-sm); color: var(--c-ink-mute); }
+
+/* Cuenta regresiva: dígitos en cajas */
+.countdown { display: grid; gap: 14px; justify-items: start; }
+.countdown[hidden] { display: none; }
+.countdown__label { font-family: var(--f-display); font-weight: 600; font-size: var(--fs-lg); color: var(--c-ink-soft); }
+.countdown__units { display: flex; flex-wrap: wrap; gap: clamp(8px, 2.4vw, 22px); }
+.countdown__unit { display: grid; gap: 8px; justify-items: center; }
+.countdown__digits { display: flex; gap: 4px; }
+.countdown__digit {
+  display: grid; place-items: center;
+  width: clamp(29px, 7.8vw, 56px); height: clamp(42px, 11vw, 72px);
+  background: linear-gradient(var(--c-ink) calc(100% - 4px), #94776A 0); color: var(--c-bg);
+  font-family: var(--f-display); font-weight: 600; font-size: clamp(1.625rem, 1rem + 2.8vw, 3rem); line-height: 1;
+}
+.countdown__name { font-size: var(--fs-sm); color: var(--c-ink-mute); font-weight: 600; }
+
+/* Rejilla escalonada de piezas (3 columnas, cada una más arriba que la anterior) */
+.piezas { --paso: clamp(16px, 3vw, 36px); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(8px, 1.2vw, 14px); padding-top: calc(var(--paso) * 2); }
+.pieza { display: grid; place-items: center; gap: 8px; align-content: center; aspect-ratio: 1; padding: 12px; text-align: center; }
+.pieza:nth-child(3n + 2) { transform: translateY(calc(var(--paso) * -1)); }
+.pieza:nth-child(3n) { transform: translateY(calc(var(--paso) * -2)); }
+
+/* --- 6. Arte -------------------------------------------------------------- */
+
+/* Nombre del local con degradado por escalones */
+.wordmark {
+  display: inline-block; font-family: var(--f-display); font-weight: 700; line-height: 1; text-transform: uppercase; white-space: nowrap;
+  background: linear-gradient(var(--c-ink) 40%, #FFC79A 0 50%, var(--c-accent-hot) 0 60%, var(--c-accent) 0 72%, #D65A30 0);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+
+/* Imágenes pixeladas: siempre en múltiplos enteros */
+.sprite { display: block; flex: none; max-width: none; image-rendering: pixelated; }
+/* --sube: el zoom también multiplica lo que sube .flota */
+.sprite--x2 { zoom: 2; --sube: -6px; }
+.sprite--x3 { zoom: 3; --sube: -4px; }
+.sprite--x4 { zoom: 4; --sube: -3px; }
+/* Tira horizontal de --n cuadros de --w por --h */
+.cuadros { width: var(--w); height: var(--h); background-repeat: no-repeat; background-size: calc(var(--w) * var(--n)) var(--h); }
+
+/* Sección con cielo de noche. El dibujo (480x270) se agranda en enteros y se funde con
+   --c-bg-deep por debajo; con --abajo va pegado al final y se funde con --c-bg por arriba. */
+.cielo { --cielo: 960px; --ancla: 0%; position: relative; isolation: isolate; overflow: hidden; background: var(--c-bg-deep); }
+.cielo--abajo { --ancla: 100%; background: linear-gradient(var(--c-bg-deep), var(--c-bg) 96px); }
+.cielo::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; image-rendering: pixelated;
+  background: url('/img/pixel/estrellas.webp') 50% 0 / 480px var(--estrellas, repeat), url('/img/pixel/cielo.webp') 50% var(--ancla) / var(--cielo) auto repeat-x;
+}
+@media (min-width: 960px) { .cielo { --cielo: 1440px; } }
+@media (min-width: 1441px) { .cielo { --cielo: 1920px; } }
+@media (min-width: 1921px) { .cielo { --cielo: 2880px; } }
+.cielo__nube { --sube: -6px; position: absolute; z-index: -1; }
+.cielo__nube--a { left: 4%; top: 22%; }
+.cielo__nube--b { right: 5%; top: 40%; }
+
+/* Texto gigante de fondo */
+.fantasma {
+  font-family: var(--f-display); font-weight: 700; font-size: clamp(4rem, 22vw, 13rem); line-height: .86; text-align: center; text-transform: uppercase;
+  color: var(--c-surface-3); user-select: none;
+}
+
+/* Cinta diagonal con texto en marcha (Ticker.astro). La caja recorta lo que se sale a los lados. */
+.banda-caja { overflow-x: clip; }
+.banda {
+  position: relative; z-index: 1; display: flex; align-items: center; width: 104%; margin: -2.2vw -2%;
+  overflow: hidden; background: #4A2416; transform: rotate(-2deg);
+}
+.banda__marca { position: relative; z-index: 1; flex: none; padding: 14px 18px 14px calc(2vw + var(--gutter)); background: inherit; font-size: 1.5rem; }
+.banda__marca .wordmark { display: block; }
+.banda__pista { display: flex; width: max-content; }
+.banda__lista { display: flex; flex: none; }
+.banda__lista li { display: flex; align-items: center; gap: 20px; padding: 14px 20px 14px 0; font-family: var(--f-display); font-weight: 600; font-size: var(--fs-lg); line-height: 1.2; color: #FFDCC0; white-space: nowrap; }
+.banda__lista li::after { content: ""; width: 8px; height: 8px; background: var(--c-accent); }
+
+/* --- 7. Navegación, pie y botón flotante ---------------------------------- */
+.nav { position: sticky; top: 0; z-index: var(--z-nav); background: var(--c-bg-deep); border-bottom: 3px solid var(--c-surface-2); }
+.nav__inner { display: flex; align-items: center; gap: 12px; min-height: 64px; }
+.nav__brand { flex: none; display: flex; align-items: center; min-height: 44px; margin-right: auto; font-size: 1.5rem; line-height: 1; text-decoration: none; }
+.nav__links { display: none; gap: 2px; }
+.nav__links a, .nav__panel a { font-family: var(--f-display); font-weight: 600; color: var(--c-ink-soft); text-decoration: none; white-space: nowrap; }
+.nav__links a { padding: 10px 12px; font-size: 1.0625rem; }
+.nav__links a:hover, .nav__links a[aria-current] { color: var(--c-ink); text-decoration: underline; text-decoration-color: var(--c-accent); text-decoration-thickness: 3px; text-underline-offset: 8px; }
+.nav__links .nav__suave { color: var(--c-ink-mute); }
+.nav__cta { flex: none; }
+
+/* "Pausar el movimiento" (Movimiento.astro): el icono pasa de pausa a seguir */
+.quieto { flex: none; display: none; place-items: center; width: 44px; height: 44px; color: var(--c-ink-soft); cursor: pointer; }
+.quieto:hover { color: var(--c-accent-hot); }
+.quieto:has(:focus-visible) { outline: 3px solid var(--c-accent-hot); }
+.quieto:has(:checked) { color: var(--c-accent); }
+.quieto__sigue, .quieto:has(:checked) .quieto__pausa { display: none; }
+.quieto:has(:checked) .quieto__sigue { display: inline; }
+
+/* Menú del celular: <details>, funciona sin JavaScript */
+.nav__menu summary { list-style: none; }
+.nav__menu summary::-webkit-details-marker { display: none; }
+.nav__panel {
+  position: absolute; left: 0; right: 0; top: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 3px;
+  max-height: calc(100dvh - 67px); overflow-y: auto; padding: 12px var(--gutter) 20px;
+  background: var(--c-bg-deep); border-bottom: 3px solid var(--c-accent);
+}
+.nav__panel a { display: flex; align-items: center; min-height: 52px; padding: 8px 14px; background: var(--c-surface); font-size: var(--fs-lg); }
+.nav__panel a:hover, .nav__panel a[aria-current] { background: var(--c-surface-3); color: var(--c-ink); }
+.nav__panel a:focus-visible { outline-offset: -3px; }
+.nav__panel .nav__destaca { background: var(--c-accent); color: var(--c-on-accent); }
+.nav__panel .nav__destaca:hover { background: var(--c-accent-hot); color: var(--c-on-accent); }
+@media (max-width: 639px) { .nav__cta--largo { display: none; } }
+@media (max-width: 429px) { .nav__inner { gap: 6px; } .nav__brand { font-size: 1.25rem; } .nav__inner .btn { padding-inline: 12px; } }
+@media (max-width: 379px) { .nav__inner { gap: 4px; } .nav__brand { font-size: 1.125rem; } .nav__inner .btn { padding-inline: 9px; } }
+@media (max-width: 349px) { .nav__cta { display: none; } }
+@media (min-width: 1000px) {
+  .nav__inner { gap: 20px; }
+  .nav__links { display: flex; }
+  .nav__menu { display: none; }
+}
+@media (min-width: 1000px) and (max-width: 1079px) { .nav__inner { gap: 14px; } .nav__links a { padding-inline: 8px; } }
+
+.footer { --estrellas: repeat-x; padding-top: clamp(64px, 9vw, 120px); text-align: center; }
+.footer .fantasma { margin-bottom: -.34em; }
+/* Hasta 899px las nubes asoman por el borde, encima del wordmark y el lema */
+@media (max-width: 899px) {
+  .footer .cielo__nube--a { left: -40px; top: 3%; }
+  .footer .cielo__nube--b { right: -30px; top: 6%; }
+}
+.footer__inner { display: grid; justify-items: center; gap: 14px; padding-bottom: clamp(56px, 8vw, 110px); }
+.footer__marca { line-height: 1; font-size: clamp(2.75rem, 2rem + 4vw, 5rem); }
+.footer__lema { font-family: var(--f-display); font-weight: 600; font-size: clamp(1.125rem, 1rem + .8vw, 1.5rem); line-height: 1.25; text-wrap: balance; color: var(--c-accent-hot); }
+.footer__llamado { margin-top: 32px; font-family: var(--f-display); font-weight: 600; font-size: var(--fs-h3); line-height: 1.25; text-wrap: balance; }
+.footer__datos { margin-top: 16px; color: var(--c-ink-soft); }
+.footer__datos a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
+.footer__datos a:hover { color: var(--c-accent-hot); }
+.social { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 8px; }
+.social__link { display: grid; place-items: center; width: 52px; height: 52px; color: var(--c-ink); }
+.social__link:hover { --marco: var(--c-accent); color: var(--c-accent-hot); }
+.footer__bar { padding-block: 20px 28px; background: var(--c-bg-deep); border-top: 3px solid var(--c-surface-2); font-size: var(--fs-sm); color: var(--c-ink-mute); }
+.footer__bar .wrap { display: grid; gap: 14px; justify-content: center; text-align: center; }
+.footer__links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; }
+.footer__links a { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; color: var(--c-ink-soft); text-decoration: none; font-weight: 600; }
+.footer__links a:hover { color: var(--c-accent-hot); }
+@media (min-width: 900px) {
+  .footer__bar .wrap { grid-template-columns: auto auto; justify-content: space-between; align-items: center; }
+}
+
+.wa-float {
+  --p: 4px; position: fixed; right: 16px; bottom: 16px; z-index: var(--z-float);
+  display: grid; place-items: center; width: 60px; height: 60px; color: var(--c-on-accent);
+}
+.wa-float::before { background: linear-gradient(#FFC79A 4px, var(--c-accent) 0 56px, var(--c-accent-deep) 0); }
+@media (max-width: 379px) { .wa-float { right: 8px; bottom: 8px; } }
+.wa-float:hover { color: var(--c-on-accent); transform: translateY(-4px); }
+.wa-float.is-hidden { visibility: hidden; }
+
+/* --- 8. Movimiento y preferencias ----------------------------------------- */
+@keyframes banda { to { transform: translateX(-50%); } }
+@keyframes cuadros { to { background-position-x: calc(var(--w) * var(--n) * -1); } }
+@keyframes flota { 50% { transform: translateY(var(--sube, -12px)); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .banda__pista { animation: banda 48s linear infinite; }
+  .cuadros { animation: cuadros var(--dura, .8s) steps(var(--n)) infinite; }
+  /* Sube y baja a saltos, como en una consola vieja */
+  .flota, .cielo__nube { animation: flota 4s steps(6) infinite; }
+  .cielo__nube--b { animation-delay: -2s; }
+  .banda:hover .banda__pista { animation-play-state: paused; }
+
+  /* Interruptor "Pausar el movimiento" y lo que no está en pantalla (scripts/landing.js). Siguen la
+     barra, que cambia con el scroll, y el sello que cae una sola vez: pausados quedarían invisibles. */
+  .quieto { display: grid; }
+  html:has(#quieto:checked) :not(.nav, .sello--puesto),
+  html:has(#quieto:checked) ::before, html:has(#quieto:checked) ::after,
+  .en-descanso :not(.sello--puesto), .en-descanso::before, .en-descanso ::before, .en-descanso ::after { animation-play-state: paused !important; }
+  /* La cuenta regresiva cambia cada minuto y no cada segundo */
+  html:has(#quieto:checked) .countdown__unit:last-child { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
+  /* Cinta quieta: en varias líneas, para que se lea completa */
+  .banda__pista { width: auto; }
+  .banda__lista { flex: 1; flex-wrap: wrap; padding-block: 8px; }
+  .banda__lista li { padding-block: 4px; }
+  .banda__lista[aria-hidden="true"] { display: none; }
+  @media (max-width: 639px) { .banda__marca { display: none; } .banda__pista { padding-inline: calc(2vw + var(--gutter)); } }
+}
+
+@media (forced-colors: active) {
+  .btn, .option span, .stamp, .marco, .card, .badge { border: 1px solid ButtonText; }
+  .wordmark { color: CanvasText; background: none; }
+}

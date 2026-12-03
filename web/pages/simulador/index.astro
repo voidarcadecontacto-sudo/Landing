@@ -1,0 +1,99 @@
+---
+// /simulador/: precios, cómo apartarlo y lo demás que hay en la sala. Precios: data/tarifas.ts.
+import Pagina from '../../components/Pagina.astro';
+import Cabecera from '../../components/Cabecera.astro';
+import BotonWhatsApp from '../../components/BotonWhatsApp.astro';
+import Foto from '../../components/Foto.astro';
+import Pasos from '../../components/Pasos.astro';
+import Reservas from '../../components/Reservas.astro';
+import Clips from '../../components/Clips.astro';
+import { negocio, pesos } from '../../data/negocio';
+import { estaciones, precioHora } from '../../data/tarifas';
+import { paginas } from '../../data/paginas';
+import { preguntas } from '../../data/preguntas';
+import { nodoSimulador } from '../../data/schema';
+
+const { simulador, ...otras } = estaciones;
+const hora = precioHora(simulador);
+const dibujos: Record<string, string> = { xbox360: 'est-xbox-360', xboxSeriesS: 'est-xbox-s', switch2: 'est-switch', pc1: 'est-pc', pc2: 'est-pc' };
+/** Lo que cuesta una hora si se paga por partes de `minutos`. */
+const porPartes = (t: { minutos: number; precio: number }) => (60 / t.minutos) * t.precio;
+const ahorro = Math.max(...simulador.tiempos.map(porPartes)) - hora;
+---
+
+<Pagina pagina={paginas.simulador} preguntas={preguntas.simulador} schema={[nodoSimulador(paginas.simulador.ruta)]}>
+  <Cabecera
+    nombre={paginas.simulador.nombre}
+    texto={`Siéntate al volante en la ${negocio.direccion.calle.replaceAll('-', '-\u2060')}. Puedes probarlo ${simulador.tiempos[0].minutos} minutos por ${pesos(simulador.tiempos[0].precio)} o quedarte una hora completa por ${pesos(hora)}.`}
+  >
+    <Fragment slot="titulo"><span class="placa">Simulador</span> de carreras en <span class="title__accent">{negocio.direccion.ciudad}</span></Fragment>
+    <a class="btn btn--primary" href="#reservas">Apartar el simulador</a>
+    <BotonWhatsApp variante="ghost" mensaje="¡Hola Void Arcade! Tengo una pregunta sobre el simulador de carreras.">Preguntar</BotonWhatsApp>
+    <Foto
+      slot="media"
+      prioridad
+      base="/img/sitio/tarifa-simulador"
+      anchos={[480, 960]}
+      sizes="(min-width: 1240px) 560px, (min-width: 900px) 46vw, calc(100vw - 32px)"
+      width={960}
+      height={720}
+      alt="Jugador al volante del simulador de carreras frente a la pantalla"
+    />
+    <img slot="escena" class="sprite intro__grande" src="/img/pixel/simulador.webp" width="112" height="78" alt="" />
+  </Cabecera>
+
+  <section class="section section--deep" id="precios" aria-labelledby="t-precios">
+    <div class="wrap">
+      <div class="section__head section__head--centro">
+        <h2 class="title titulo" id="t-precios">Escoge <span class="title__accent">tu tiempo.</span></h2>
+        <p class="lead lead--texto">La hora completa te sale {pesos(ahorro)} más barata que pagarla de a {simulador.tiempos[0].minutos} minutos.</p>
+      </div>
+      <ul class="times">
+        {
+          simulador.tiempos.map((t) => (
+            <li class:list={['marco', t.minutos === 60 && 'marco--vivo']}>
+              <h3 class="times__name">{t.minutos === 60 ? '1 hora' : `${t.minutos} minutos`}</h3>
+              <p class="times__price">{pesos(t.precio)}</p>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="note section__foot nota-centro">Precios en pesos colombianos. Pago en efectivo o transferencia.</p>
+    </div>
+  </section>
+
+  <Reservas seleccion="Simulador">
+    <h2 slot="cabeza" class="title titulo" id="t-reservas">Cómo <span class="title__accent">apartarlo.</span></h2>
+    <Pasos
+      slot="lado"
+        pasos={[
+          { titulo: 'Llena el formulario.', texto: 'Ya está marcado «Simulador»: pon tu nombre, la fecha, la hora y cuántos van.' },
+          { titulo: 'Envía el mensaje.', texto: 'Se abre WhatsApp con todo escrito.' },
+          { titulo: 'Espera nuestra respuesta.', texto: 'Con ella queda confirmada la reserva.' },
+        ]}
+    />
+  </Reservas>
+
+  <section class="section section--deep" aria-labelledby="t-sala">
+    <div class="wrap">
+      <div class="section__head section__head--centro">
+        <h2 class="title titulo" id="t-sala">Qué más hay <span class="title__accent">en la sala.</span></h2>
+        <p class="lead">Si vienes con amigos, también hay videojuegos en consola y PC gamer por horas.</p>
+      </div>
+      <ul class="more">
+        {
+          Object.entries(otras).map(([id, e]) => (
+            <li>
+              <div class="more__link">
+                <span class="more__dibujo"><img class="sprite" src={`/img/pixel/${dibujos[id]}.webp`} width="48" height="48" alt="" loading="lazy" /></span>
+                <span><span class="more__name">{e.nombre}</span> <span class="more__text">{pesos(precioHora(e))} la hora</span></span>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+      <Clips />
+      <p class="section__foot nota-centro"><a class="btn btn--primary" href="/#tarifas">Ver todas las tarifas</a></p>
+    </div>
+  </section>
+</Pagina>

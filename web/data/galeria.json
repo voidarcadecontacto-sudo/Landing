@@ -1,0 +1,26 @@
+[
+  {
+    "nombre": "consolas",
+    "descripcion": "Zona de consolas de Void Arcade con clientes sentados jugando bajo luces moradas"
+  },
+  {
+    "nombre": "bebidas",
+    "descripcion": "Dos vasos de bebida escarchada con pitillos azules, brindando en la barra de Void Arcade"
+  },
+  {
+    "nombre": "publico",
+    "descripcion": "Público sentado viendo un torneo en la sala de Void Arcade"
+  },
+  {
+    "nombre": "letrero-neon",
+    "descripcion": "Letrero de neón Eat Sleep Game Repeat encendido sobre una pared morada, entre las consolas de Void Arcade"
+  },
+  {
+    "nombre": "bubble-tea-pc",
+    "descripcion": "Bubble tea con tapioca sobre el escritorio de un PC gamer, con teclado iluminado y una lámpara de papel encendida"
+  },
+  {
+    "nombre": "bubble-tea-manos",
+    "descripcion": "Manos de una persona con saco azul de rayas sosteniendo un bubble tea con tapa de madera y pitillo azul"
+  }
+]

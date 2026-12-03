@@ -1,0 +1,89 @@
+/* Void Arcade · "Todos caben en la sala": escena, horarios y cartas */
+.about { position: relative; overflow: hidden; padding: clamp(72px, 9vw, 120px) 0 clamp(56px, 7vw, 96px); background: var(--c-bg-deep) url('/img/pixel/estrellas.webp') 50% 0 / 480px; image-rendering: pixelated; }
+.about__trofeo { margin: 0 auto 20px; }
+.about__titulo { font-size: clamp(2.75rem, 1.6rem + 5vw, 5.5rem); line-height: 1; }
+.about .section__head { margin-bottom: 0; background: var(--c-bg-deep); }
+.about .lead { max-width: 33em; }
+.about__pocion { position: absolute; zoom: 2; top: 40px; }
+.about__pocion--a { left: 14px; }
+.about__pocion--b { right: 14px; animation-delay: -2s; }
+
+/* Escena. Se mide en pixeles del dibujo: --x es la distancia al centro, --y la altura del piso. */
+.sala { position: relative; height: 340px; margin-top: 8px; zoom: 2; background: url('/img/pixel/plataforma.webp') 50% 100% / 160px 64px repeat-x; }
+.sala::before { content: ""; position: absolute; inset: auto 0 144px; height: 22px; background: url('/img/pixel/plataforma.webp') 50% 0 / 160px 64px repeat-x; }
+.sala > * { position: absolute; left: 50%; bottom: var(--y, 165px); margin-left: var(--x); }
+.sala .npc { zoom: 1; }
+.sala__maquina { --x: -85px; }
+.sala__simulador { --x: -92px; --y: 63px; }
+.sala__arcade { --x: 42px; --y: 63px; }
+.sala__j3 { --x: -92px; }
+.sala__j1 { --x: 65px; }
+.sala__j2 { --x: 18px; --y: 63px; }
+.sala__vida { --x: -92px; --y: 322px; display: flex; gap: 4px; align-items: center; }
+.sala__pc, .sala__sofa { display: none; }
+.sala__monedas { --x: -12px; --y: 282px; width: 24px; height: 58px; overflow: hidden; }
+.moneda { --w: 24px; --h: 24px; --n: 6; --dura: .7s; position: absolute; top: 2px; background-image: url('/img/pixel/moneda.webp'); }
+.moneda + .moneda { top: 32px; animation-delay: -.3s; }
+
+.about__grid { display: grid; gap: 24px; align-items: stretch; margin-top: 40px; }
+.about__foto { --marco: var(--c-ink); padding: 14px; }
+.about__foto img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; image-rendering: auto; }
+.about__foto figcaption { padding: 16px 8px 6px; font-family: var(--f-display); font-weight: 600; font-size: var(--fs-lg); line-height: 1.4; color: var(--c-ink-soft); }
+.hours { display: grid; gap: 20px; align-content: center; padding: clamp(20px, 3.4vw, 44px); }
+.hours__title { font-size: clamp(2rem, 1.5rem + 1.8vw, 3rem); line-height: 1; }
+.hours__title span { display: block; }
+.hours__list > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding-block: 12px; border-top: 3px solid var(--c-surface-3); }
+.hours__list dt { color: var(--c-ink-soft); }
+.hours__list dd { font-family: var(--f-display); font-weight: 600; font-size: var(--fs-lg); }
+@media (max-width: 479px) { .hours__list > div { display: block; } }
+
+/* Cartas-foto, como una mano de juego */
+.mazo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; margin-top: 48px; }
+.mazo .pcard { width: auto; padding: 10px 10px 14px; image-rendering: auto; }
+.mazo .pcard:nth-child(odd) { transform: rotate(-2deg); }
+.mazo .pcard:nth-child(even) { transform: translateY(10px) rotate(2deg); }
+
+@media (min-width: 760px) {
+  .sala { height: 262px; }
+  .sala::before { content: none; }
+  .sala > * { --y: 63px; }
+  .sala__simulador { --x: -183px; }
+  .sala__arcade { --x: 64px; }
+  .sala__j3 { --x: -212px; display: none; }
+  .sala__j1 { --x: 118px; }
+  .sala__j2 { --x: 152px; }
+  .sala__monedas { --y: 182px; height: 72px; }
+  .sala__vida { --x: 104px; --y: 150px; }
+  .mazo { grid-template-columns: repeat(4, minmax(0, 220px)); justify-content: center; gap: 20px; }
+}
+@media (min-width: 900px) {
+  .about__grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); margin-top: 64px; }
+  .about__pocion { zoom: 3; top: 60px; }
+  .about__pocion--a { left: 8%; top: 130px; }
+  .about__pocion--b { right: 8%; }
+  .sala__pc { display: block; --x: 184px; }
+  .sala__j3 { display: block; }
+  .sala__vida { --x: 126px; --y: 134px; }
+  .mazo { margin-top: 72px; }
+}
+@media (min-width: 1270px) {
+  .sala { zoom: 3; }
+  .sala__vida { --y: 112px; }
+  .sala__pc { display: none; }
+}
+@media (min-width: 1420px) {
+  .sala__pc { display: block; --x: 156px; }
+  .sala__j2 { display: none; }
+  .sala__vida { --y: 134px; }
+}
+@media (min-width: 1560px) { .sala__j2 { display: block; --x: 228px; } }
+@media (min-width: 1800px) {
+  .sala__sofa { display: block; --x: -312px; }
+  .sala__j3 { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .moneda { top: 0 !important; animation: cuadros .7s steps(6) infinite, cae 2.4s steps(20) infinite; }
+  .moneda + .moneda { animation-delay: 0s, -1.2s; }
+}
+@keyframes cae { from { transform: none; } to { transform: translateY(72px); } }

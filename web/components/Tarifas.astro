@@ -1,0 +1,129 @@
+---
+// "Elige tu estación": rejilla de piezas y tarjetas con precio. Precios: data/tarifas.ts.
+import Foto from './Foto.astro';
+import { bajo, type Nivel } from './niveles';
+import { ancla, pesos } from '../data/negocio';
+import { estaciones, horaDesde, jugadorExtra, juegosMesa, precioHora } from '../data/tarifas';
+import '../styles/secciones/tarifas.css';
+
+interface Props {
+  nivel?: Nivel;
+}
+const { nivel: H = 'h2' } = Astro.props;
+const Sub = bajo(H);
+const { simulador, switch2, xboxSeriesS, xbox360, pc1, pc2 } = estaciones;
+
+// Dibujos de la rejilla, de izquierda a derecha y de arriba abajo (img/pixel/est-*.webp).
+const piezas = ['mando', 'xbox-360', 'audifonos', 'xbox-s', 'simulador', 'switch', 'silla', 'mesa', 'pc'];
+
+const tarjetas = [
+  {
+    clase: 'switch',
+    foto: { base: '/img/sitio/tarifa-switch', anchos: [480, 900] as [number, number], width: 900, height: 675, alt: 'Pantalla con una partida de Mario Kart en Nintendo Switch 2' },
+    filas: [{ ...switch2, dibujo: 'switch' }],
+  },
+  {
+    clase: 'xbox',
+    foto: { base: '/img/sitio/tarifa-xbox', anchos: [480, 960] as [number, number], width: 960, height: 720, alt: 'Pared con pantallas de consola y el letrero de neón Eat Sleep Game Repeat' },
+    filas: [{ ...xboxSeriesS, dibujo: 'xbox-s' }, { ...xbox360, dibujo: 'xbox-360' }],
+  },
+  { clase: 'pc', foto: null, filas: [{ ...pc1, dibujo: null }, { ...pc2, dibujo: null }] },
+];
+const extras = [
+  { ...jugadorExtra, dibujo: 'mando', nota: 'Por cada jugador adicional / hora.' },
+  { ...juegosMesa, dibujo: 'mesa', nota: 'Sin consumo. Con consumo, solo pagas lo que consumes.' },
+];
+---
+
+<section class="section tarifas" id="tarifas" aria-labelledby="t-tarifas">
+  <div class="wrap">
+    <div class="elige">
+      <div class="elige__texto">
+        <p class="eyebrow">Tu turno, tu máquina</p>
+        <H class="title" id="t-tarifas">Elige tu <span class="title__accent">estación</span></H>
+        <p class="lead lead--texto">Precio <strong>por hora para 1 jugador</strong>. El simulador también va por 15 o 30 minutos.</p>
+        <p class="elige__desde">
+          <span class="sprite cuadros elige__flechas" aria-hidden="true"></span>
+          Desde <span class="elige__precio">{pesos(horaDesde)}</span> la hora
+        </p>
+      </div>
+      <ul class="piezas" aria-hidden="true">
+        {
+          piezas.map((p) => (
+            <li class:list={['pieza marco', p === 'simulador' && 'marco--vivo']}>
+              <img class="sprite" src={`/img/pixel/est-${p}.webp`} width="48" height="48" loading="lazy" alt="" />
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+
+    <div class="rates">
+      <article class="rate rate--sim">
+        <Foto class="rate__media" base="/img/sitio/tarifa-simulador" anchos={[480, 960]} sizes="(min-width: 1240px) 660px, (min-width: 900px) 56vw, calc(100vw - 56px)" width={960} height={720} alt="Jugador al volante del simulador de carreras frente a la pantalla" />
+        <div class="rate__body">
+          <div class="rate__cabeza">
+            <img class="sprite sprite--x2" src="/img/pixel/est-simulador.webp" width="48" height="48" loading="lazy" alt="" />
+            <Sub class="rate__name">{simulador.nombre}</Sub>
+          </div>
+          <ul class="rate__times">
+            {
+              simulador.tiempos.map((t) => (
+                <li>
+                  <span class="rate__tiempo">{t.minutos === 60 ? '1 hora' : `${t.minutos} min`}</span>
+                  <span class="price__value">{pesos(t.precio)}</span>
+                </li>
+              ))
+            }
+          </ul>
+          <a class="btn btn--primary" href="/simulador/">Ver el simulador</a>
+        </div>
+      </article>
+
+      {
+        tarjetas.map((t) => (
+          <article class={`rate rate--${t.clase}`}>
+            {t.foto ? (
+              <Foto class="rate__media" {...t.foto} sizes="(min-width: 1240px) 370px, (min-width: 900px) 30vw, calc(100vw - 56px)" />
+            ) : (
+              <div class="rate__arte muesca">
+                <img class="sprite sprite--x3" src="/img/pixel/pcgamer.webp" width="72" height="64" loading="lazy" alt="" />
+              </div>
+            )}
+            <ul class="rate__body">
+              {t.filas.map((e) => (
+                <li class="rate__fila">
+                  {e.dibujo && <img class="sprite sprite--x2" src={`/img/pixel/est-${e.dibujo}.webp`} width="48" height="48" loading="lazy" alt="" />}
+                  <div>
+                    <Sub class="rate__name">{e.nombre}</Sub>
+                    <p class="price">
+                      <span class="price__value">{pesos(precioHora(e))}</span>
+                      <span class="price__unit">por hora</span>
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </article>
+        ))
+      }
+    </div>
+
+    <ul class="extras">
+      {
+        extras.map((e) => (
+          <li class="extras__item">
+            <img class="sprite sprite--x2" src={`/img/pixel/est-${e.dibujo}.webp`} width="48" height="48" loading="lazy" alt="" />
+            <div>
+              <Sub class="extras__nombre">{e.nombre}</Sub>
+              <p class="price__value">{pesos(e.precio)}</p>
+              <p class="note">{e.nota}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+
+    <p class="note section__foot tarifas__pie">Precios en pesos colombianos. Pago en efectivo o transferencia. <a href={ancla('menu', Astro.url.pathname)}>Mira el menú de comida y bebidas</a> o <a href="/simulador/">todo sobre el simulador</a>.</p>
+  </div>
+</section>

@@ -1,0 +1,63 @@
+---
+// Clips sin sonido. El video se descarga solo cuando entra en pantalla (scripts/landing.js);
+// con ahorro de datos o movimiento reducido queda la foto hasta que tocan el botón.
+// El marco es un mueble de arcade: letrero (figcaption), pantalla y tablero con el botón.
+// Cada clip son dos archivos en public/video: nombre.mp4 y nombre.webp.
+import '../styles/secciones/galeria.css';
+
+interface Clip {
+  archivo: string;
+  titulo: string;
+  alt: string;
+}
+interface Props {
+  /** Nombre de archivo, para mostrar un solo clip. */
+  solo?: string;
+  /** Para el clip que se ve al abrir la página: la foto carga de una. */
+  prioridad?: boolean;
+}
+const { solo, prioridad = false } = Astro.props;
+const clips: Clip[] = [
+  {
+    archivo: 'tunel-neon',
+    titulo: 'Proyección en la sala',
+    alt: 'Túnel de luces de neón proyectado en la pared, con dos personas jugando delante',
+  },
+  {
+    archivo: 'pc-gamer',
+    titulo: 'PC gamer',
+    alt: 'Persona jugando en un PC gamer con teclado iluminado y torre con luces turquesa',
+  },
+  {
+    archivo: 'torneo-consolas',
+    titulo: 'Fútbol en consola',
+    alt: 'Grupo de jugadores sentados frente a dos pantallas durante una partida de fútbol',
+  },
+].filter((c) => !solo || c.archivo === solo);
+---
+
+<div class="clips" tabindex="0" role="region" aria-label="Videos cortos del lugar">
+  {
+    clips.map((c) => (
+      <figure class="clip" data-clip={`/video/${c.archivo}.mp4`}>
+        <img
+          class="clip__media"
+          src={`/video/${c.archivo}.webp`}
+          width="540"
+          height="720"
+          loading={prioridad ? undefined : 'lazy'}
+          fetchpriority={prioridad ? 'high' : undefined}
+          decoding="async"
+          alt={c.alt}
+        />
+        <figcaption class="clip__caption">{c.titulo}</figcaption>
+        <button class="clip__btn" type="button" aria-label={`Reproducir video: ${c.titulo}`} hidden>
+          <svg width="32" height="32" viewBox="0 0 16 16" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true">
+            <path class="clip__play" d="M5 2h2v2h2v2h2v4H9v2H7v2H5z" />
+            <path class="clip__pause" d="M4 3h3v10H4zM9 3h3v10H9z" />
+          </svg>
+        </button>
+      </figure>
+    ))
+  }
+</div>

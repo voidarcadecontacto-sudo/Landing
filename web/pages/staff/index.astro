@@ -1,0 +1,425 @@
+---
+// Panel interno del equipo (Pase VOID). Nunca en buscadores: también lo dicen public/_headers e infra/web.yaml.
+import Base from '../../layouts/Base.astro';
+import Icono from '../../components/Icono.astro';
+import Iconos from '../../components/Iconos.astro';
+import '../../styles/staff.css';
+import { negocio } from '../../data/negocio';
+
+const dominio = new URL(negocio.url).host;
+---
+
+<Base
+  titulo="Panel del equipo | Void Arcade"
+  descripcion="Panel interno del equipo de Void Arcade."
+  ruta="/staff/"
+  indexar={false}
+  bodyClass="staff"
+>
+<Fragment slot="head">
+  {/* Reemplaza el viewport de Base: el panel usa env(safe-area-inset-*) en iPhone. */}
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="referrer" content="same-origin" />
+  <meta name="format-detection" content="telephone=no" />
+</Fragment>
+<a class="skip" href="#main">Saltar al contenido</a>
+<Iconos />
+{/* Iconos que solo usa el panel, en la misma cuadrícula de 16 x 16. */}
+<svg class="iconos" width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="i-chart" viewBox="0 0 16 16"><path d="M11 1h4v12H11zM6 4h4v9H6zM1 8h4v5H1zM0 14h16v2H0z"/></symbol>
+  <symbol id="i-team" viewBox="0 0 16 16"><path d="M3 1h4v6H3zM2 2h1v4H2zM7 2h1v4H7zM10 2h4v5H10zM9 3h1v3H9zM14 3h1v3H14zM2 8h6v7H2zM1 9h1v6H1zM8 9h1v6H8zM10 9h5v1H10zM0 10h1v5H0zM9 10h1v5H9zM11 10h5v5H11z"/></symbol>
+</svg>
+{/* Avisos rápidos (éxito y error) */}
+<div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+{/* CARGANDO */}
+<section class="gate" id="v-boot" aria-label="Cargando">
+  <div class="gate__box gate__box--plain">
+    <img class="gate__logo sprite" src="/img/pixel/logo-pixel.webp" alt="" width="64" height="64">
+    <p class="note">Cargando el panel…</p>
+  </div>
+</section>
+{/* PRIMER USO */}
+<section class="gate" id="v-setup" hidden aria-labelledby="t-setup">
+  <div class="gate__box card card--raised">
+    <img class="gate__logo sprite" src="/img/pixel/logo-pixel.webp" alt="" width="64" height="64">
+    <h1 class="gate__title" id="t-setup">Configura el <span class="title__accent">panel</span></h1>
+    <p class="body-text">Es la primera vez que se usa. Crea la cuenta del administrador con la clave de instalación (SETUP_KEY) que tiene el dueño.</p>
+    <form class="form" id="f-setup" novalidate>
+      <div class="field">
+        <label class="field__label" for="setup-key">Clave de instalación</label>
+        <input class="input" id="setup-key" name="setupKey" type="password" autocomplete="off" required>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label class="field__label" for="setup-name">Nombre</label>
+          <input class="input" id="setup-name" name="name" type="text" autocomplete="off" maxlength="60" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="setup-initials">Iniciales</label>
+          <input class="input input--caps" id="setup-initials" name="initials" type="text" autocomplete="off" maxlength="4" required>
+          <p class="field__hint">De 1 a 4 letras. Con ellas ingresas y firmas cada sello.</p>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label class="field__label" for="setup-pin">PIN (6 a 8 dígitos)</label>
+          <input class="input input--pin" id="setup-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" maxlength="8" required>
+        </div>
+        <div class="field">
+          <label class="field__label" for="setup-pin2">Repite el PIN</label>
+          <input class="input input--pin" id="setup-pin2" name="pin2" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" maxlength="8" required>
+        </div>
+      </div>
+      <p class="field__hint">No uses fechas, números repetidos ni secuencias como 123456.</p>
+      <p class="form-error" id="setup-error" role="alert" hidden></p>
+      <button class="btn btn--primary btn--lg btn--block" type="submit">Crear administrador y entrar</button>
+      <button class="linkbtn" type="button" id="to-login">Ya hay equipo: ingresar</button>
+    </form>
+  </div>
+</section>
+{/* INGRESO: INICIALES + PIN */}
+<section class="gate" id="v-login" hidden aria-labelledby="t-login">
+  <div class="gate__box gate__box--plain">
+    <img class="gate__logo sprite" src="/img/pixel/logo-pixel.webp" alt="" width="64" height="64">
+    <h1 class="gate__title" id="t-login">Panel del <span class="title__accent">equipo</span></h1>
+    <p class="banner banner--warn" id="login-banner" role="status" hidden></p>
+    <p class="note">Escribe tus iniciales y tu PIN, y toca Entrar.</p>
+
+    <form class="pin" id="f-login" novalidate>
+      <div class="quien">
+        <label class="field__label" for="login-initials">Tus iniciales</label>
+        <input class="input input--caps quien__input" id="login-initials" type="text" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go">
+{/* Iniciales usadas en este aparato: un toque y listo (las pone web/scripts/staff.js). */}
+        <div class="quien__lista" id="login-quien" role="group" aria-label="Iniciales usadas en este aparato" hidden></div>
+      </div>
+      <label class="visually-hidden" for="pin-input">PIN</label>
+{/* Campo real (para teclado físico y lectores de pantalla). Los puntos lo reflejan. */}
+      <input class="pin__input" id="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off">
+      <div class="pin__dots" id="pin-dots" aria-hidden="true"></div>
+      <div class="keypad" role="group" aria-label="Teclado numérico">
+        <button type="button" class="btn key" data-key="1">1</button>
+        <button type="button" class="btn key" data-key="2">2</button>
+        <button type="button" class="btn key" data-key="3">3</button>
+        <button type="button" class="btn key" data-key="4">4</button>
+        <button type="button" class="btn key" data-key="5">5</button>
+        <button type="button" class="btn key" data-key="6">6</button>
+        <button type="button" class="btn key" data-key="7">7</button>
+        <button type="button" class="btn key" data-key="8">8</button>
+        <button type="button" class="btn key" data-key="9">9</button>
+        <button type="button" class="btn key key--fn" data-key="del" aria-label="Borrar un dígito">Borrar</button>
+        <button type="button" class="btn key" data-key="0">0</button>
+        <button type="submit" class="btn btn--primary key key--go" id="pin-go">Entrar</button>
+      </div>
+{/* El error va debajo del teclado para que las teclas nunca cambien de lugar. */}
+      <p class="form-error pin__error" id="login-error" role="alert" hidden></p>
+    </form>
+    <p class="note"><button class="linkbtn" type="button" id="to-setup">¿Primera instalación? Configurar el panel</button></p>
+    <p class="note"><a href="/">Volver a la página de Void Arcade</a></p>
+  </div>
+</section>
+{/* PANEL */}
+<div class="app" id="v-app" hidden>
+  <header class="sbar">
+    <div class="sbar__inner">
+      <a class="sbar__brand" href="#/jugadores">
+        <span class="wordmark">Pase VOID</span> <span class="sbar__equipo">Equipo</span>
+      </a>
+      <span class="badge" id="season-pill"></span>
+      <span class="sbar__who" id="who"></span>
+      <button class="btn btn--oscuro btn--sm" type="button" id="btn-logout">Salir</button>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Secciones del panel">
+    <a class="tabs__link" href="#/jugadores" data-tab="jugadores">
+      <Icono nombre="ctrl" tam={24} />
+      <span>Jugadores</span></a>
+    <a class="tabs__link" href="#/historias" data-tab="historias">
+      <Icono nombre="ig" tam={24} />
+      <span>Historias</span></a>
+    <a class="tabs__link" href="#/metricas" data-tab="metricas">
+      <Icono nombre="chart" tam={24} />
+      <span>Métricas</span></a>
+    <a class="tabs__link" href="#/ranking" data-tab="ranking">
+      <Icono nombre="star" tam={24} />
+      <span>Ranking</span></a>
+    <a class="tabs__link" href="#/equipo" data-tab="equipo" id="tab-equipo" hidden>
+      <Icono nombre="team" tam={24} />
+      <span>Equipo</span></a>
+  </nav>
+
+  <main class="main" id="main" tabindex="-1">
+{/* Solo admin, cuando la temporada terminó y aún hay datos de clientes guardados. */}
+    <p class="banner banner--warn aviso-datos" id="aviso-datos" hidden></p>
+{/* Buscar jugador */}
+    <section class="page" id="p-jugadores" data-tab="jugadores" hidden aria-labelledby="t-jugadores">
+      <div class="page__head">
+        <h1 class="page__title" id="t-jugadores">Jugadores</h1>
+        <a class="btn btn--primary" href="#/jugadores/nuevo">Nuevo jugador</a>
+      </div>
+      <form class="search" id="f-search" role="search" novalidate>
+        <label class="visually-hidden" for="q">Buscar jugador</label>
+        <input class="input input--xl" id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false"
+               placeholder="Teléfono, @ig, nombre o V-0000" enterkeyhint="search">
+      </form>
+      <p class="note" id="search-status" role="status"></p>
+      <ul class="plist" id="search-results"></ul>
+    </section>
+{/* Nuevo jugador */}
+    <section class="page" id="p-nuevo" data-tab="jugadores" hidden aria-labelledby="t-nuevo">
+      <a class="back" href="#/jugadores">Jugadores</a>
+      <h1 class="page__title" id="t-nuevo">Nuevo jugador</h1>
+      <form class="form card" id="f-nuevo" novalidate>
+        <div class="field">
+          <label class="field__label" for="n-name">Nombre</label>
+          <input class="input" id="n-name" name="name" type="text" autocomplete="off" maxlength="60" required>
+        </div>
+        <label class="check check--box">
+          <input type="checkbox" id="n-minor" name="isMinor">
+          <span><strong>Es menor de edad</strong><br><span class="note">No se guarda su Instagram.</span></span>
+        </label>
+        <p class="banner" id="n-minor-help" hidden>A los menores no se les guarda Instagram. Al crear el jugador aparece su <strong>número de bono (V-0000)</strong>: díctaselo o escríbeselo. Con ese número consulta su tarjeta en la página y se registran sus historias.</p>
+        <div class="field-row">
+          <div class="field">
+            <label class="field__label" for="n-phone">Teléfono (celular)</label>
+            <input class="input" id="n-phone" name="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="310 123 4567">
+          </div>
+          <div class="field" id="n-ig-field">
+            <label class="field__label" for="n-ig">Instagram</label>
+            <input class="input" id="n-ig" name="ig" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@usuario">
+          </div>
+        </div>
+        <p class="field__hint" id="n-contact-hint">Escribe al menos el teléfono o el Instagram.</p>
+        <label class="check check--box check--must">
+          <input type="checkbox" id="n-consent" name="consent" required>
+          <span><strong id="n-consent-title">El jugador autoriza guardar sus datos</strong><br><span class="note" id="n-consent-text"></span></span>
+        </label>
+        <p class="note">Muéstrale también la <a href="/privacidad/" target="_blank" rel="noopener">política de privacidad</a>: dice cómo pedir que corrijamos o borremos sus datos.</p>
+        <div class="form-error" id="nuevo-error" role="alert" hidden></div>
+        <button class="btn btn--primary btn--lg btn--block" type="submit">Crear jugador</button>
+      </form>
+    </section>
+{/* Jugador recién creado: código grande para dictar */}
+    <section class="page" id="p-creado" data-tab="jugadores" hidden aria-labelledby="t-creado">
+      <div class="created card card--accent">
+        <p class="created__kicker" id="t-creado">Jugador creado</p>
+        <p class="created__name" id="c-name"></p>
+        <p class="note">Díctale su código. Con él consulta su tarjeta en {dominio}/pase.</p>
+        <p class="created__code muesca" id="c-code"></p>
+        <p class="note" id="c-extra"></p>
+        <div class="actions">
+          <a class="btn btn--primary btn--lg" id="c-open" href="#/jugadores">Abrir su ficha</a>
+          <a class="btn btn--oscuro btn--lg" href="#/jugadores/nuevo">Registrar otro</a>
+        </div>
+      </div>
+    </section>
+{/* Ficha del jugador (la arma web/scripts/staff.js) */}
+    <section class="page" id="p-jugador" data-tab="jugadores" hidden aria-label="Ficha del jugador">
+      <div id="ficha"></div>
+    </section>
+{/* Editar datos */}
+    <section class="page" id="p-editar" data-tab="jugadores" hidden aria-labelledby="t-editar">
+      <a class="back" id="e-back" href="#/jugadores">Volver a la ficha</a>
+      <h1 class="page__title" id="t-editar">Editar datos</h1>
+      <form class="form card" id="f-editar" novalidate>
+        <div class="field">
+          <label class="field__label" for="e-name">Nombre</label>
+          <input class="input" id="e-name" name="name" type="text" autocomplete="off" maxlength="60" required>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label class="field__label" for="e-phone">Teléfono (celular)</label>
+            <input class="input" id="e-phone" name="phone" type="tel" inputmode="tel" autocomplete="off" placeholder="310 123 4567">
+          </div>
+          <div class="field" id="e-ig-field">
+            <label class="field__label" for="e-ig">Instagram</label>
+            <input class="input" id="e-ig" name="ig" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@usuario">
+          </div>
+        </div>
+        <p class="field__hint" id="e-hint">Deja un campo vacío para borrarlo. Debe quedar al menos el teléfono o el Instagram.</p>
+        <div class="form-error" id="editar-error" role="alert" hidden></div>
+        <button class="btn btn--primary btn--lg btn--block" type="submit">Guardar cambios</button>
+      </form>
+    </section>
+{/* Historias de Instagram */}
+    <section class="page" id="p-historias" data-tab="historias" hidden aria-labelledby="t-historias">
+      <div class="page__head">
+        <h1 class="page__title" id="t-historias">Historia de Instagram</h1>
+      </div>
+
+      <div class="card card--accent story-result" id="h-result" hidden>
+        <p class="story-result__title">Historia registrada</p>
+        <p id="h-result-text"></p>
+        <button class="btn btn--oscuro" type="button" id="h-again">Registrar otra</button>
+      </div>
+
+      <form class="form card" id="f-historia" novalidate>
+        <div id="h-player" class="picked" hidden></div>
+
+        <fieldset class="fieldset" id="h-mode-set">
+          <legend class="field__label">¿Quién publicó?</legend>
+          <div class="options">
+            <label class="option"><input type="radio" name="hmode" value="ig" checked><span>Cuenta de Instagram</span></label>
+            <label class="option"><input type="radio" name="hmode" value="menor"><span>Menor de edad (código)</span></label>
+          </div>
+        </fieldset>
+
+        <div class="field" id="h-ig-field">
+          <label class="field__label" for="h-ig">Instagram de quien publicó</label>
+          <input class="input input--xl" id="h-ig" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@usuario">
+          <p class="field__hint">Revisa en su celular: tag a @voidarcadecy, ubicación y que la historia esté visible. </p>
+          <label class="check check--box">
+            <input type="checkbox" id="h-consent">
+            <span><strong>Autoriza guardar su @</strong><br><span class="note">Si no tiene pase, dile primero: guardamos su @, la fecha y la estación para dar un solo premio por semana. No sale en el ranking. Muéstrale la <a href="/privacidad/" target="_blank" rel="noopener">política de privacidad</a>.</span></span>
+          </label>
+        </div>
+        <div class="field" id="h-code-field" hidden>
+          <label class="field__label" for="h-code">Código del jugador menor</label>
+          <input class="input input--xl input--caps" id="h-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="V-0000">
+          <p class="field__hint">Si aún no tiene código, regístralo primero en Jugadores como menor de edad.</p>
+        </div>
+
+        <fieldset class="fieldset">
+          <legend class="field__label">Estación o consola donde juega</legend>
+          <div class="options" id="h-stations">
+            <label class="option"><input type="radio" name="station" value="SIMULADOR"><span>Simulador</span></label>
+            <label class="option"><input type="radio" name="station" value="SWITCH"><span>Switch</span></label>
+            <label class="option"><input type="radio" name="station" value="XBOX SERIES S"><span>Xbox Series S</span></label>
+            <label class="option"><input type="radio" name="station" value="XBOX 360"><span>Xbox 360</span></label>
+            <label class="option"><input type="radio" name="station" value="PC GAMER 1"><span>PC Gamer 1</span></label>
+            <label class="option"><input type="radio" name="station" value="PC GAMER 2"><span>PC Gamer 2</span></label>
+            <label class="option"><input type="radio" name="station" value="__otra"><span>Otra</span></label>
+          </div>
+          <input class="input input--caps" id="h-station-other" type="text" maxlength="30" autocomplete="off" placeholder="Consola o estación, sin nombres" aria-label="Otra estación, sin nombres de personas" hidden>
+        </fieldset>
+
+        <div class="checks">
+          <label class="check check--box check--must">
+            <input type="checkbox" id="h-paid">
+            <span><strong>Pagó mínimo 1 hora</strong><br><span class="note">Obligatorio. Las horas gratis no cuentan.</span></span>
+          </label>
+          <label class="check check--box">
+            <input type="checkbox" id="h-drink">
+            <span><strong>Consume comida</strong><br><span class="note">Se le da bebida gratis además de la hora.</span></span>
+          </label>
+          <label class="check check--box">
+            <input type="checkbox" id="h-first">
+            <span><strong>Es su primera visita</strong><br><span class="note">Pregúntale. Sirve para contar clientes nuevos.</span></span>
+          </label>
+        </div>
+
+        <div class="form-error" id="historia-error" role="alert" hidden></div>
+        <button class="btn btn--primary btn--lg btn--block" type="submit">Registrar historia</button>
+        <p class="note">Premio: 1 hora gratis (más bebida si consume comida). Una vez por semana por cuenta, de lunes a domingo. No se acumula con un canje del Pase VOID el mismo día.</p>
+      </form>
+
+      <div class="block">
+        <div class="block__head">
+          <h2 class="block__title">Horas gratis pendientes</h2>
+          <button class="btn btn--oscuro btn--sm" type="button" id="h-refresh">Actualizar</button>
+        </div>
+        <p class="note">Se usan el mismo día o en la próxima visita dentro de 7 días, según la ocupación de la sala. Tú decides cuándo hay estación libre.</p>
+        <ul class="rows" id="h-pending"></ul>
+      </div>
+
+      <details class="block block--fold marco">
+        <summary class="block__title">Registro de los últimos 7 días</summary>
+        <ul class="rows" id="h-log"></ul>
+      </details>
+    </section>
+{/* Métricas */}
+    <section class="page" id="p-metricas" data-tab="metricas" hidden aria-labelledby="t-metricas">
+      <div class="page__head">
+        <h1 class="page__title" id="t-metricas">Métricas de la semana</h1>
+      </div>
+      <div class="weeknav">
+        <button class="btn btn--oscuro" type="button" id="m-prev" aria-label="Semana anterior">Anterior</button>
+        <p class="weeknav__label" id="m-label" aria-live="polite"></p>
+        <button class="btn btn--oscuro" type="button" id="m-next" aria-label="Semana siguiente">Siguiente</button>
+      </div>
+      <div class="field weeknav__pick">
+        <label class="field__label" for="m-date">Ir a la semana de</label>
+        <input class="input" id="m-date" type="date">
+      </div>
+      <div id="m-body"></div>
+      <p class="banner" id="m-note"></p>
+    </section>
+{/* Ranking */}
+    <section class="page" id="p-ranking" data-tab="ranking" hidden aria-labelledby="t-ranking">
+      <div class="page__head">
+        <h1 class="page__title" id="t-ranking">Ranking de la temporada</h1>
+        <button class="btn btn--oscuro btn--sm" type="button" id="r-refresh">Actualizar</button>
+      </div>
+      <p class="note" id="r-updated"></p>
+      <ol class="rank" id="r-list"></ol>
+    </section>
+{/* Equipo (solo admin) */}
+    <section class="page" id="p-equipo" data-tab="equipo" hidden aria-labelledby="t-equipo">
+      <div class="page__head">
+        <h1 class="page__title" id="t-equipo">Equipo</h1>
+      </div>
+      <ul class="rows" id="t-list"></ul>
+
+      <form class="form card" id="f-equipo" novalidate>
+        <h2 class="block__title">Agregar persona</h2>
+        <div class="field-row">
+          <div class="field">
+            <label class="field__label" for="t-name">Nombre</label>
+            <input class="input" id="t-name" name="name" type="text" autocomplete="off" maxlength="60" required>
+          </div>
+          <div class="field">
+            <label class="field__label" for="t-initials">Iniciales</label>
+            <input class="input input--caps" id="t-initials" name="initials" type="text" autocomplete="off" maxlength="4" required>
+            <p class="field__hint">Con ellas ingresa. No se pueden repetir.</p>
+          </div>
+        </div>
+        <fieldset class="fieldset">
+          <legend class="field__label">Rol</legend>
+          <div class="options">
+            <label class="option"><input type="radio" name="role" value="cajero" checked><span>Cajero</span></label>
+            <label class="option"><input type="radio" name="role" value="admin"><span>Admin</span></label>
+          </div>
+          <p class="field__hint">El admin ve el equipo, crea empleados, anula cualquier sello y borra datos de clientes.</p>
+        </fieldset>
+        <div class="field">
+          <label class="field__label" for="t-pin">PIN (6 a 8 dígitos)</label>
+          <input class="input input--pin" id="t-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" maxlength="8" required>
+          <p class="field__hint">Cada persona tiene su propio PIN. Sin fechas, números repetidos ni secuencias como 123456.</p>
+        </div>
+        <div class="form-error" id="equipo-error" role="alert" hidden></div>
+        <button class="btn btn--primary btn--lg btn--block" type="submit">Crear empleado</button>
+      </form>
+
+      <section class="block" aria-labelledby="t-datos">
+        <h2 class="block__title" id="t-datos">Datos de los clientes</h2>
+        <p class="body-text" id="datos-texto"></p>
+        <p class="note">Para borrar a una sola persona, abre su ficha. Las copias de seguridad guardan los datos 30 días más y después se borran solas.</p>
+        <div class="actions"><button class="btn btn--danger" type="button" id="datos-borrar" hidden>Borrar los datos de la temporada</button></div>
+      </section>
+    </section>
+
+  </main>
+</div>
+{/* Diálogo único para confirmar, pedir un motivo, un texto o un PIN */}
+<dialog class="dlg" id="dlg" aria-labelledby="dlg-title">
+  <form class="dlg__form" id="dlg-form" method="dialog" novalidate>
+    <h2 class="dlg__title" id="dlg-title"></h2>
+    <div class="dlg__body" id="dlg-body"></div>
+    <div class="field" id="dlg-field" hidden>
+      <label class="field__label" for="dlg-input" id="dlg-label"></label>
+      <textarea class="input dlg__textarea" id="dlg-textarea" rows="3" maxlength="200" hidden></textarea>
+      <input class="input input--pin" id="dlg-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="new-password" hidden>
+      <input class="input input--caps" id="dlg-text" type="text" maxlength="20" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" hidden>
+    </div>
+    <p class="form-error" id="dlg-error" role="alert" hidden></p>
+    <div class="dlg__actions">
+      <button class="btn btn--oscuro btn--lg" type="button" id="dlg-cancel">Cancelar</button>
+      <button class="btn btn--primary btn--lg" type="submit" id="dlg-ok">Confirmar</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  import '../../scripts/staff.js';
+</script>
+</Base>

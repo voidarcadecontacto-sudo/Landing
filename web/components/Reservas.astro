@@ -1,0 +1,116 @@
+---
+// Formulario de reservas: arma un mensaje de WhatsApp en el navegador (scripts/reservas.js),
+// no envía nada a ningún servidor. Otra página puede cambiar el título con slot="cabeza"
+// (conserva id="t-reservas") y lo del lado con slot="lado". El script depende del id del
+// formulario, de sus data- y de los name; también revisa las horas, porque la Party LAN va al revés
+// que lo demás: después del cierre.
+import Icono from './Icono.astro';
+import type { Nivel } from './niveles';
+import { ancla, negocio, rangoHorario, whatsapp } from '../data/negocio';
+import '../styles/secciones/escena.css';
+import '../styles/secciones/reservas.css';
+
+// [dibujo de public/img/pixel, valor que sale en el mensaje, texto del botón]
+const lan = 'Party LAN nocturna';
+const servicios = [
+  ['est-xbox-s', 'Xbox Series S'],
+  ['est-xbox-360', 'Xbox 360'],
+  ['est-switch', 'Nintendo Switch 2'],
+  ['est-pc', 'PC Gamer'],
+  ['est-simulador', 'Simulador'],
+  ['est-mesa', 'Juegos de mesa'],
+  ['com-dulce', 'Fiesta o evento privado', 'Fiesta o evento'],
+  ['est-audifonos', lan],
+  ['est-silla', 'Alquiler del local'],
+];
+
+interface Props {
+  nivel?: Nivel;
+  /** Opción marcada al abrir: uno de los valores de `servicios`. */
+  seleccion?: string;
+}
+const { nivel: H = 'h2', seleccion = servicios[0][1] } = Astro.props;
+---
+
+<section class="section" id="reservas" aria-labelledby="t-reservas">
+  <div class="wrap">
+    <div class="section__head section__head--centro">
+      <slot name="cabeza">
+        <H class="title titulo" id="t-reservas">Aparta <span class="title__accent">tu estación.</span></H>
+        <p class="lead lead--texto">Llena los datos y te llegamos por WhatsApp para confirmar. También alquilamos el local completo: mira los <a href={ancla('fiestas', Astro.url.pathname)}>paquetes de fiestas y eventos</a>.</p>
+      </slot>
+    </div>
+
+    <div class="booking">
+      <div class="booking__lado">
+        <slot name="lado">
+          <ul class="facts">
+            <li><img class="sprite" src="/img/pixel/est-mando.webp" width="48" height="48" alt="" loading="lazy" /><p><strong>Cupo para grupos</strong> Consolas hasta 4 jugadores por estación.</p></li>
+            <li><img class="sprite" src="/img/pixel/est-silla.webp" width="48" height="48" alt="" loading="lazy" /><p><strong>Alquiler del local</strong> Pantallas, sonido, consolas y barra de snacks incluidos.</p></li>
+            <li><img class="sprite" src="/img/pixel/sello-horas.webp" width="32" height="32" alt="" loading="lazy" /><p><strong>Fines de semana y festivos</strong> Reserva con anticipación.</p></li>
+          </ul>
+        </slot>
+        <div class="booking__escena" aria-hidden="true">
+          <div class="reparto">
+            <span class="sprite cuadros cabina"></span>
+            <span class="sprite cuadros npc npc--1"></span>
+            <span class="sprite cuadros npc npc--2"></span>
+          </div>
+          <div class="tarima foto-pixel"></div>
+        </div>
+      </div>
+
+      <form class="marco mueble" id="form-reserva" data-telefono={negocio.telefono} data-abre={negocio.horario.abre} data-cierra={negocio.horario.cierra} data-noche={lan} data-horario={rangoHorario}>
+        <p class="mueble__letrero" aria-hidden="true"><span class="wordmark">{negocio.nombre}</span></p>
+        <div class="mueble__pantalla form">
+          <div class="field">
+            <label class="field__label" for="nombre">Nombre</label>
+            <input class="input" id="nombre" name="nombre" type="text" placeholder="Tu nombre" autocomplete="name" required />
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label class="field__label" for="fecha">Fecha</label>
+              <input class="input" id="fecha" name="fecha" type="date" required />
+            </div>
+            <div class="field">
+              <label class="field__label" for="hora">Hora</label>
+              <input class="input" id="hora" name="hora" type="time" aria-describedby="hora-ayuda" required />
+            </div>
+            <div class="field">
+              <label class="field__label" for="personas">Personas</label>
+              <input class="input" id="personas" name="personas" type="number" min="1" max="40" value="2" inputmode="numeric" />
+            </div>
+          </div>
+          <p class="field__hint" id="hora-ayuda">Jugamos de {rangoHorario.replace(/\.$/, '')}. La Party LAN nocturna empieza después del cierre.</p>
+
+          <fieldset class="fieldset">
+            <legend class="field__label">¿Qué quieres reservar?</legend>
+            <div class="seleccion">
+              {
+                servicios.map(([dibujo, valor, texto = valor]) => (
+                  <label class="option">
+                    <input type="radio" name="servicio" value={valor} checked={valor === seleccion} />
+                    <span><img class="sprite" src={`/img/pixel/${dibujo}.webp`} width="48" height="48" alt="" loading="lazy" />{texto}</span>
+                  </label>
+                ))
+              }
+            </div>
+          </fieldset>
+        </div>
+
+        <div class="mueble__mandos">
+          <button class="btn btn--primary btn--block btn--lg" type="submit">
+            <Icono nombre="wa" tam={24} />
+            Enviar por WhatsApp
+          </button>
+          <p class="field__hint">Se abre WhatsApp con el mensaje listo. La reserva queda confirmada cuando te respondamos.</p>
+          <noscript>
+            <p class="field__hint">Tu navegador tiene JavaScript desactivado. <a href={whatsapp()} target="_blank" rel="noopener">Escríbenos directo por WhatsApp</a>.</p>
+          </noscript>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+
+<script src="../scripts/reservas.js"></script>

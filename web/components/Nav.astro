@@ -1,0 +1,73 @@
+---
+// Enlace de salto y barra de navegación, siempre visible. La página debe tener
+// <main id="contenido">. En el celular los enlaces van en un menú <details>, sin JavaScript.
+// <Movimiento /> carga scripts/landing.js, que también mueve la cuenta regresiva y los clips:
+// así sale un solo archivo y las secciones no tienen que pedirlo.
+import Movimiento from './Movimiento.astro';
+import { ancla, llamar, negocio, whatsapp } from '../data/negocio';
+
+interface Enlace {
+  texto: string;
+  href: string;
+  /** Solo en el menú del celular: la barra de escritorio lleva pocos. */
+  menu?: boolean;
+}
+interface Props {
+  /** Enlaces propios de la página (los usa /pase/). */
+  enlaces?: Enlace[];
+  /** Botón de la derecha. */
+  boton?: Enlace & { variante: 'primary' | 'ghost' };
+  /** Destino del enlace de salto. */
+  salto?: Enlace;
+}
+
+const ruta = Astro.url.pathname;
+const inicio = ruta === '/';
+
+const generales: Enlace[] = [
+  { texto: 'Temporada', href: ancla('temporada', ruta), menu: true },
+  { texto: 'Tarifas', href: ancla('tarifas', ruta) },
+  { texto: 'Menú', href: inicio ? '#menu' : '/menu/' },
+  { texto: 'Simulador', href: '/simulador/' },
+  { texto: 'Fiestas', href: inicio ? '#fiestas' : '/fiestas/' },
+  { texto: 'Torneos', href: '/torneos/' },
+  { texto: 'Fotos', href: ancla('galeria', ruta), menu: true },
+  { texto: 'Horarios', href: ancla('horarios', ruta), menu: true },
+  { texto: 'Reservas', href: ancla('reservas', ruta), menu: true },
+  { texto: 'Ubicación', href: ancla('ubicacion', ruta) },
+];
+
+const {
+  enlaces = generales,
+  boton = { texto: 'Pase VOID', href: '/pase/', variante: 'primary' },
+  salto = { texto: 'Saltar al contenido', href: '#contenido' },
+} = Astro.props;
+const actual = (href: string) => (href === ruta ? 'page' : undefined);
+---
+
+<a class="skip" href={salto.href}>{salto.texto}</a>
+
+<nav class="nav" id="nav" aria-label="Navegación principal">
+  <div class="nav__inner wrap">
+    <a class="nav__brand" href={inicio ? '#top' : '/'} aria-label={`${negocio.nombre}, ir al inicio`}>
+      <span class="wordmark">{negocio.nombre}</span>
+    </a>
+    <div class="nav__links">
+      {enlaces.filter((e) => !e.menu).map((e) => <a href={e.href} aria-current={actual(e.href)}>{e.texto}</a>)}
+      <a class="nav__suave" href="/enlaces/">Enlaces</a>
+    </div>
+    <Movimiento />
+    <a class:list={['btn', `btn--${boton.variante}`, 'btn--sm nav__cta', boton.texto.length > 10 && 'nav__cta--largo']} href={boton.href}>{boton.texto}</a>
+    <details class="nav__menu">
+      <summary class="btn btn--sm">Menú</summary>
+      <div class="nav__panel">
+        <a class="nav__destaca" href={boton.href}>{boton.texto}</a>
+        {enlaces.filter((e) => e.href !== boton.href).map((e) => <a href={e.href} aria-current={actual(e.href)}>{e.texto}</a>)}
+        <a href="/enlaces/">Enlaces</a>
+        {/* Siempre hay cómo escribir, aunque el botón flotante esté escondido */}
+        <a href={whatsapp()} target="_blank" rel="noopener">WhatsApp</a>
+        <a href={llamar}>Llamar</a>
+      </div>
+    </details>
+  </div>
+</nav>

@@ -1,0 +1,40 @@
+/* Void Arcade · Reservas: el formulario es la pantalla de un mueble arcade */
+.booking { display: grid; gap: 32px; }
+.booking__lado { display: grid; gap: 40px; align-content: space-between; }
+.facts { display: grid; gap: 12px; }
+.facts li { display: flex; align-items: center; gap: 16px; padding: 14px 16px; }
+.facts img { box-sizing: content-box; padding: 8px; background: var(--c-surface-3); }
+.facts img[width="32"] { padding: 16px; }
+.facts p { color: var(--c-ink-soft); line-height: 1.4; }
+.facts strong { display: block; font-family: var(--f-display); font-size: var(--fs-lg); line-height: 1.25; }
+
+.booking__escena { display: none; }
+.booking__escena .tarima { --e: 3; height: 75px; }
+.booking__escena .cabina { --w: 46px; --h: 78px; --n: 2; --dura: 1s; background-image: url('/img/pixel/cabina.webp'); zoom: 3; }
+
+.mueble { --relleno: #3A1D12; --marco: var(--c-accent); padding: 12px; }
+.mueble__letrero { padding: 12px; text-align: center; font-size: clamp(1.75rem, 1.2rem + 2vw, 2.5rem); line-height: 1; background: linear-gradient(var(--c-accent-deep) 4px, #2A120A 0 calc(100% - 4px), var(--c-accent-deep) 0); }
+.mueble__pantalla { padding: clamp(16px, 3vw, 28px); margin-top: 12px; background: var(--c-bg-deep); border: 4px solid; border-color: #1A0E08 #1A0E08 #6B3A26 #6B3A26; }
+@media (max-width: 389px) { .mueble .btn { padding-inline: 12px; } }
+.mueble .field-row { grid-template-columns: 1fr 1fr; }
+.mueble .field-row > :first-child { grid-column: 1 / -1; }
+@media (min-width: 600px) { .mueble .field-row { grid-template-columns: repeat(3, 1fr); } .mueble .field-row > :first-child { grid-column: auto; } }
+.mueble__mandos { display: grid; gap: 14px; padding: 18px 8px 10px; }
+.mueble__mandos .field__hint { color: var(--c-ink-soft); text-align: center; }
+
+/* Las 9 opciones como una pantalla de selección */
+.seleccion { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.seleccion .option span { flex-direction: column; justify-content: flex-start; gap: 6px; width: 100%; height: 100%; padding: 10px 4px; text-align: center; line-height: 1.2; }
+.seleccion .option input:checked + span { color: var(--c-ink); background: #4A2416; border-color: var(--c-ink); }
+
+@media (min-width: 1000px) {
+  .booking { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; }
+  .booking__escena { display: block; }
+  .booking__escena .reparto { gap: 12px; }
+}
+/* Agrandada para llenar la columna, que mide lo mismo que el formulario */
+@media (min-width: 1240px) {
+  .booking__escena :is(.cabina, .npc) { zoom: 4; }
+  .booking__escena .reparto { margin-bottom: -4px; }
+  .booking__escena .tarima { --e: 4; height: 168px; }
+}

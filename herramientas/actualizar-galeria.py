@@ -3,12 +3,13 @@
 Regenera la galería de fotos de la landing.
 
 Lee las imágenes de fotos-galeria/, las recorta a 4:3, las convierte a WebP
-en dos tamaños (400px y 800px) y reescribe el bloque de la galería dentro de
-public/index.html, entre los marcadores GALERIA:INICIO y GALERIA:FIN.
+en dos tamaños (400px y 800px) y escribe la lista en web/data/galeria.json.
+La página arma la galería con esa lista (web/components/Galeria.astro).
 
 Uso:  ./actualizar-galeria.sh
 """
 
+import json
 import os
 import re
 import sys
@@ -22,7 +23,7 @@ except ImportError:
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ORIGEN = os.path.join(RAIZ, "fotos-galeria")
 DESTINO = os.path.join(RAIZ, "public", "img", "fotos")
-HTML = os.path.join(RAIZ, "public", "index.html")
+DATOS = os.path.join(RAIZ, "web", "data", "galeria.json")
 MANIFIESTO = os.path.join(ORIGEN, "descripciones.txt")
 
 ANCHOS = (400, 800)
@@ -46,14 +47,19 @@ def slug(nombre):
 
 
 def leer_manifiesto():
-    """Devuelve {archivo: (descripcion, (vf, hf, zoom))}."""
-    datos = {}
+    """Devuelve ({archivo: (descripcion, (vf, hf, zoom))}, {archivos fuera de la galería}).
+    Una línea que empieza con ! deja la foto en la carpeta pero fuera de la galería
+    (por ejemplo, porque ya sale en otra sección de la página)."""
+    datos, fuera = {}, set()
     if not os.path.exists(MANIFIESTO):
-        return datos
+        return datos, fuera
     for n, linea in enumerate(open(MANIFIESTO, encoding="utf-8"), 1):
         linea = linea.strip()
         if not linea or linea.startswith("#"):
             continue
+        if linea.startswith("!"):
+            fuera.add(linea[1:].split("|")[0].strip())
+            linea = linea[1:].strip()
         partes = [p.strip() for p in linea.split("|")]
         if len(partes) < 2 or not partes[1]:
             print(f"{AMARILLO}  aviso: línea {n} de descripciones.txt sin descripción, se ignora{FIN}")
@@ -69,7 +75,7 @@ def leer_manifiesto():
             except ValueError:
                 print(f"{AMARILLO}  aviso: recorte inválido en línea {n}, uso el centro{FIN}")
         datos[archivo] = (descripcion, (vf, hf, zoom))
-    return datos
+    return datos, fuera
 
 
 def recortar(im, ar, hf=0.5, vf=0.5, zoom=1.0):
@@ -101,12 +107,17 @@ def main():
     if not archivos:
         sys.exit(f"{ROJO}No hay fotos en fotos-galeria/. No cambio nada.{FIN}")
 
-    manifiesto = leer_manifiesto()
+    manifiesto, fuera = leer_manifiesto()
+    for archivo in sorted(fuera & set(archivos)):
+        print(f"{GRIS}  {archivo}: marcada con ! en descripciones.txt, queda fuera de la galería{FIN}")
+    archivos = [f for f in archivos if f not in fuera]
+    if not archivos:
+        sys.exit(f"{ROJO}Todas las fotos están marcadas con !. No cambio nada.{FIN}")
     os.makedirs(DESTINO, exist_ok=True)
 
     print(f"\n{GRIS}Procesando {len(archivos)} fotos de fotos-galeria/{FIN}\n")
 
-    tarjetas, generados, sin_descripcion, peso = [], set(), [], 0
+    fotos, generados, sin_descripcion, peso = [], set(), [], 0
 
     for archivo in archivos:
         ruta = os.path.join(ORIGEN, archivo)
@@ -145,7 +156,7 @@ def main():
                       f" {int(max(ANCHOS) / (zoom or 1))}px de ancho.{FIN}")
 
         for ancho in ANCHOS:
-            # Tamaño exacto, no thumbnail: el HTML declara width/height fijos y
+            # Tamaño exacto, no thumbnail: la página declara width/height fijos y
             # el redondeo del recorte puede dejar la altura corrida por 1px.
             alto = round(ancho / PROPORCION)
             copia = im.resize((ancho, alto), Image.LANCZOS)
@@ -154,11 +165,11 @@ def main():
             generados.add(f"{nombre}-{ancho}.webp")
             peso += os.path.getsize(salida)
 
-        tarjetas.append((nombre, descripcion))
+        fotos.append({"nombre": nombre, "descripcion": descripcion})
         print(f"{VERDE}  ✓{FIN} {archivo:26s} -> {nombre}-{{400,800}}.webp")
 
-    if not tarjetas:
-        sys.exit(f"\n{ROJO}Ninguna foto se pudo procesar. No toco el HTML.{FIN}")
+    if not fotos:
+        sys.exit(f"\n{ROJO}Ninguna foto se pudo procesar. No toco la galería.{FIN}")
 
     # --- limpiar WebP huérfanos de galerías anteriores ---
     protegidos = {f"{n}-{a}.webp" for n in PROTEGIDAS for a in (600, 1200)}
@@ -168,42 +179,13 @@ def main():
             os.remove(os.path.join(DESTINO, f))
             borrados += 1
 
-    # --- reescribir el bloque del HTML ---
-    html = open(HTML, encoding="utf-8").read()
-    ini = html.find("<!-- GALERIA:INICIO")
-    fin = html.find("<!-- GALERIA:FIN -->")
-    if ini == -1 or fin == -1:
-        sys.exit(f"{ROJO}No encontré los marcadores GALERIA:INICIO / GALERIA:FIN"
-                 f" en public/index.html{FIN}")
-
-    sizes = "(min-width: 1112px) 253px, (min-width: 700px) 33vw, calc(100vw - 32px)"
-    filas = []
-    for nombre, descripcion in tarjetas:
-        alt = descripcion.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
-        filas.append(
-            f'      <div class="shot">\n'
-            f'        <img src="/img/fotos/{nombre}-400.webp"\n'
-            f'             srcset="/img/fotos/{nombre}-400.webp 400w,'
-            f' /img/fotos/{nombre}-800.webp 800w"\n'
-            f'             sizes="{sizes}"\n'
-            f'             width="800" height="600" loading="lazy" decoding="async"\n'
-            f'             alt="{alt}">\n'
-            f'      </div>'
-        )
-
-    bloque = (
-        '<!-- GALERIA:INICIO — generado por herramientas/actualizar-galeria.py\n'
-        '         No edites esto a mano: se reescribe completo en cada ejecución.\n'
-        '         Para cambiar las fotos, edita fotos-galeria/ y corre ./actualizar-galeria.sh -->\n'
-        '    <div class="grid grid--gallery">\n'
-        + "\n".join(filas) + "\n"
-        '    </div>\n'
-        '    '
-    )
-    open(HTML, "w", encoding="utf-8").write(html[:ini] + bloque + html[fin:])
+    # --- lista de fotos que lee la página ---
+    with open(DATOS, "w", encoding="utf-8") as f:
+        json.dump(fotos, f, ensure_ascii=False, indent=2)
+        f.write("\n")
 
     # --- resumen ---
-    print(f"\n{VERDE}Galería actualizada: {len(tarjetas)} fotos, {peso/1024:.0f} KB en total{FIN}")
+    print(f"\n{VERDE}Galería actualizada: {len(fotos)} fotos, {peso/1024:.0f} KB en total{FIN}")
     if borrados:
         print(f"{GRIS}  {borrados} archivos viejos eliminados{FIN}")
     if sin_descripcion:
@@ -214,7 +196,7 @@ def main():
               f" Google la lee.{FIN}")
 
     print(f"\n{GRIS}Míralo antes de publicar:{FIN}")
-    print(f"  cd public && python3 -m http.server 8000")
+    print("  npm run preview     (hace npm run build y abre la página en tu computador)")
     print(f"\n{GRIS}Si te gusta, publícalo:{FIN}")
     print(f"  git add -A && git commit -m \"Actualiza fotos de la galeria\" && git push\n")
 

@@ -1,0 +1,76 @@
+---
+// "Todos caben en la sala": la escena sobre la plataforma, horarios, foto real y cartas.
+import Foto from './Foto.astro';
+import Carta from './Carta.astro';
+import { bajo, type Nivel } from './niveles';
+import { horasDiarias, negocio, pesos, rangoHorario } from '../data/negocio';
+import { estaciones, precioHora } from '../data/tarifas';
+import '../styles/secciones/escena.css';
+import '../styles/secciones/nosotros.css';
+
+interface Props {
+  nivel?: Nivel;
+}
+const { nivel: H = 'h2' } = Astro.props;
+const Sub = bajo(H);
+
+// Muebles de la escena: clase (su lugar está en nosotros.css), archivo y tamaño del dibujo.
+const muebles: [string, string, number, number][] = [
+  ['maquina', 'maquina', 170, 160],
+  ['simulador', 'simulador', 112, 78],
+  ['sofa', 'sofa', 112, 62],
+  ['pc', 'pcgamer', 72, 64],
+];
+---
+
+<section class="about" id="nosotros" aria-labelledby="t-nosotros">
+  <div class="wrap">
+    <img class="sprite sprite--x2 about__trofeo" src="/img/pixel/trofeo.webp" width="40" height="40" loading="lazy" alt="" />
+    <div class="section__head section__head--centro">
+      <H class="title titulo about__titulo" id="t-nosotros">Todos caben <span class="title__accent">en la sala.</span></H>
+      <p class="lead lead--texto">Videojuegos por horas en la {negocio.direccion.calle} de {negocio.direccion.ciudad}: consolas, PC gamer, simulador de carreras y comidas, snacks y bebidas. Entra, elige tu estación y juega por horas.</p>
+    </div>
+  </div>
+  <img class="sprite flota about__pocion about__pocion--a" src="/img/pixel/pocion-1.webp" width="24" height="32" loading="lazy" alt="" />
+  <img class="sprite flota about__pocion about__pocion--b" src="/img/pixel/pocion-2.webp" width="24" height="32" loading="lazy" alt="" />
+
+  <div class="sala" aria-hidden="true">
+    <div class="sala__monedas"><span class="sprite cuadros moneda"></span><span class="sprite cuadros moneda"></span></div>
+    {muebles.map(([clase, archivo, w, h]) => <img class={`sprite sala__${clase}`} src={`/img/pixel/${archivo}.webp`} width={w} height={h} loading="lazy" alt="" />)}
+    <span class="sprite cuadros arcade sala__arcade"></span>
+    <div class="sala__vida">
+      <img class="sprite" src="/img/pixel/corazon.webp" width="16" height="14" loading="lazy" alt="" />
+      <img class="sprite" src="/img/pixel/barra-vida.webp" width="64" height="12" loading="lazy" alt="" />
+    </div>
+    {[1, 2, 3].map((n) => <span class={`sprite cuadros npc npc--${n} sala__j${n}`} />)}
+  </div>
+
+  <div class="wrap about__grid">
+    <figure class="about__foto marco">
+      <Foto class="foto-pixel" base="/img/sitio/que-es" anchos={[640, 1200]} sizes="(min-width: 1240px) 600px, (min-width: 900px) 50vw, calc(100vw - 64px)" width={1200} height={900} alt="Clientes jugando en la zona de consolas de Void Arcade, con pantallas en la pared y luces moradas" />
+      <figcaption>Hacemos torneos, armamos comunidad gamer y prestamos el local para fiestas privadas.</figcaption>
+    </figure>
+    <div class="hours" id="horarios">
+      <Sub class="hours__title">Abiertos <span class="title__accent">todos los días</span></Sub>
+      <dl class="hours__list">
+        {
+          ['Lunes a viernes', 'Sábados', 'Domingos y festivos'].map((dia) => (
+            <div>
+              <dt>{dia}</dt>
+              <dd>{rangoHorario}</dd>
+            </div>
+          ))
+        }
+      </dl>
+      <p class="badge badge--ok">{horasDiarias} horas diarias de juego</p>
+      <p class="note">Sin reserva previa: llegas, pagas tus horas y juegas. Para grupos grandes o torneos, escríbenos antes por WhatsApp.</p>
+    </div>
+  </div>
+
+  <div class="wrap mazo">
+    <Carta clase="a" foto="sala" nombre="Sala de consolas" dato="Xbox y Switch" />
+    <Carta clase="b" foto="mario" nombre="Mario Kart" dato={estaciones.switch2.nombre} />
+    <Carta clase="c" foto="simulador" nombre="Simulador" dato={`${pesos(precioHora(estaciones.simulador))} la hora`} />
+    <Carta clase="d" foto="bubble" nombre="Bubble tea taro" dato="La especialidad" />
+  </div>
+</section>

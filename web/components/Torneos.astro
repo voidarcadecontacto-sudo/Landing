@@ -1,0 +1,56 @@
+---
+// Torneos ya jugados (data/torneos.ts), como jefes vencidos. Va dentro de una sección que ya
+// tiene su título.
+import Icono from './Icono.astro';
+import Foto from './Foto.astro';
+import { bajo, type Nivel } from './niveles';
+import { negocio, pesos } from '../data/negocio';
+import { torneos } from '../data/torneos';
+import '../styles/secciones/escena.css';
+import '../styles/secciones/eventos.css';
+
+interface Props {
+  /** Nivel del título de la sección que las contiene. */
+  nivel?: Nivel;
+}
+const Sub = bajo(Astro.props.nivel ?? 'h2');
+---
+
+<div class="events">
+  {
+    torneos.map((t) => (
+      <article class="event boss">
+        <div class="boss__cartel">
+          <img class="sprite sprite--x3 flota" src="/img/pixel/trofeo.webp" width="40" height="40" alt="" loading="lazy" />
+          <p class="placa">Jefe vencido</p>
+        </div>
+        <Foto class="event__media" base={t.foto.base} anchos={[600, 1200]} sizes="(min-width: 1240px) 660px, (min-width: 900px) 54vw, calc(100vw - 56px)" width={1200} height={675} alt={t.foto.alt} />
+        <div class="event__body">
+          <p class="boss__vida" aria-hidden="true"><img class="sprite sprite--x2" src="/img/pixel/corazon.webp" width="16" height="14" alt="" loading="lazy" /><span></span></p>
+          <Sub class="event__title">{t.nombre}</Sub>
+          <dl class="boss__datos">
+            <div><dt>Fechas</dt><dd>{t.fechas}</dd></div>
+            <div><dt>Inscripción</dt><dd>{pesos(t.inscripcion)}</dd></div>
+            <div><dt>Estado</dt><dd>{t.estado}</dd></div>
+          </dl>
+          <p class="event__text">Hubo premios según la cantidad de participantes. El próximo torneo lo anunciamos en Instagram; si quieres que te avisemos, escríbenos por WhatsApp.</p>
+        </div>
+      </article>
+    ))
+  }
+  <div class="hinchada">
+    <div class="reparto" aria-hidden="true">{[1, 4, 3, 2].map((n) => <span class={`sprite cuadros npc npc--${n}`} />)}</div>
+    <article class="event event--fila">
+      <Foto class="event__media" base="/img/fotos/evento-lleno" anchos={[600, 1200]} sizes="(min-width: 1240px) 480px, (min-width: 700px) 44vw, calc(100vw - 56px)" width={1200} height={675} alt="Sala de Void Arcade llena de asistentes durante un torneo" />
+      <div class="event__body">
+        <Sub class="event__title">Así se vive un torneo en Void</Sub>
+        <p class="event__text">Sala llena, pantallas encendidas y premios para los finalistas.</p>
+        <a class="btn" href={negocio.redes.instagram} target="_blank" rel="noopener">
+          <Icono nombre="ig" />
+          Próximos torneos
+          <span class="visually-hidden">en Instagram</span>
+        </a>
+      </div>
+    </article>
+  </div>
+</div>

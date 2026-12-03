@@ -1,0 +1,32 @@
+/* /privacidad/aviso/: hoja para imprimir en caja. Blanco y negro también en pantalla: lo que se ve es
+   lo que sale. Cabe en una hoja carta o A4. */
+:root:has(.aviso) { color-scheme: light; }
+.aviso { background: #fff; color: #000; }
+.aviso a { color: #000; }
+.aviso :focus-visible { outline-color: #000; }
+.aviso__ayuda { padding: 14px var(--gutter); border-bottom: 2px solid #000; text-align: center; }
+.aviso__hoja { display: grid; gap: 22px; max-width: 46rem; margin-inline: auto; padding: 28px var(--gutter) 40px; }
+.aviso__marca { font-weight: 600; }
+.aviso h1 { font-size: clamp(2rem, 1.4rem + 3vw, 3rem); text-wrap: balance; }
+.aviso__lista { display: grid; gap: 14px; }
+.aviso dt { font-family: var(--f-display); font-weight: 600; font-size: 1.375rem; line-height: 1.2; }
+.aviso__pie { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding-top: 22px; border-top: 3px solid #000; }
+.aviso__pie img { flex: none; image-rendering: pixelated; }
+.aviso__pie div { flex: 1 1 260px; display: grid; gap: 6px; }
+.aviso__grande { font-family: var(--f-display); font-weight: 600; font-size: 1.5rem; line-height: 1.2; }
+.aviso__pie a { white-space: nowrap; }
+.aviso__vigencia { font-size: var(--fs-sm); }
+
+@media print {
+  @page { margin: 15mm; }
+  .aviso__ayuda { display: none; }
+  .aviso__hoja { max-width: none; gap: 6mm; padding: 0; font-size: 13.5pt; line-height: 1.4; }
+  .aviso h1 { font-size: 32pt; }
+  .aviso__lista { gap: 3.5mm; }
+  .aviso dt, .aviso__grande { font-size: 17pt; }
+  .aviso__vigencia { font-size: 11pt; }
+  .aviso__pie { flex-wrap: nowrap; padding-top: 6mm; break-inside: avoid; }
+  .aviso__pie div { flex: 1; }
+  .aviso__pie img { width: 45mm; height: 45mm; }
+  .aviso a { text-decoration: none; }
+}

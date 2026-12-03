@@ -1,0 +1,13 @@
+---
+// Icono de la hoja (Iconos.astro). Siempre decorativo: el texto va al lado o en aria-label.
+// El tamaño se ajusta a 16, 24, 32… para que los pixeles salgan parejos.
+interface Props {
+  nombre: string;
+  tam?: number;
+  class?: string;
+}
+const { nombre, tam = 16, class: clase } = Astro.props;
+const lado = Math.max(16, Math.round(tam / 8) * 8);
+---
+
+<svg class={clase} width={lado} height={lado} shape-rendering="crispEdges" fill="currentColor" aria-hidden="true"><use href={`#i-${nombre}`}></use></svg>

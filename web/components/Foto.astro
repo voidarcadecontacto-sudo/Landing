@@ -1,0 +1,28 @@
+---
+// Foto en WebP con dos tamaños: busca `${base}-${ancho}.webp` para cada ancho.
+interface Props {
+  base: string;
+  anchos: [number, number];
+  sizes: string;
+  width: number;
+  height: number;
+  alt: string;
+  class?: string;
+  /** Foto que se ve al abrir la página: se descarga de una. */
+  prioridad?: boolean;
+}
+const { base, anchos, sizes, width, height, alt, class: clase, prioridad = false } = Astro.props;
+---
+
+<img
+  class={clase}
+  src={`${base}-${anchos[0]}.webp`}
+  srcset={anchos.map((a) => `${base}-${a}.webp ${a}w`).join(', ')}
+  sizes={sizes}
+  width={width}
+  height={height}
+  loading={prioridad ? undefined : 'lazy'}
+  fetchpriority={prioridad ? 'high' : undefined}
+  decoding="async"
+  alt={alt}
+/>

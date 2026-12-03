@@ -1,0 +1,36 @@
+---
+// Error 404: "Game over" con opción de continuar.
+import Base from '../layouts/Base.astro';
+import Movimiento from '../components/Movimiento.astro';
+import '../styles/secciones/escena.css';
+import '../styles/error.css';
+import { whatsapp } from '../data/negocio';
+---
+
+<Base
+  titulo="Página no encontrada | Void Arcade"
+  descripcion="Esta página no existe. Vuelve al inicio de Void Arcade para ver tarifas, menú y horarios."
+  ruta="/404.html"
+  indexar={false}
+>
+  <main class="err cielo cielo--lados">
+    <div class="err__texto">
+      <p class="err__code">Error 404</p>
+      <h1 class="err__titulo">Game <span>over</span></h1>
+      <p class="placa err__placa">Esta página no existe</p>
+      <p class="lead lead--texto">Puede que el enlace esté viejo o mal escrito. En el inicio están las tarifas, el menú, los horarios y las reservas.</p>
+      <p class="err__continuar">¿Continuar? <span class="err__cuenta" aria-hidden="true"><span>9<br />8<br />7<br />6<br />5<br />4<br />3<br />2<br />1<br />0</span></span></p>
+      <div class="err__actions">
+        <a class="btn btn--primary btn--lg" href="/">Sí, ir al inicio</a>
+        <a class="btn btn--ghost btn--lg" href={whatsapp()} target="_blank" rel="noopener">Pedir ayuda por WhatsApp</a>
+      </div>
+      <Movimiento />
+    </div>
+    <div class="reparto" aria-hidden="true">
+      <span class="sprite cuadros npc npc--3"></span>
+      <span class="sprite cuadros cabina"></span>
+      <span class="sprite cuadros npc npc--1"></span>
+    </div>
+    <div class="tarima"></div>
+  </main>
+</Base>

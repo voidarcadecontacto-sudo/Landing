@@ -1,0 +1,50 @@
+---
+// Inicio de la portada: el jefe oni-mecha sobre el cielo, el titular y cuatro accesos.
+// Los accesos de Instagram ("link tree") viven en /enlaces/ (data/enlaces.ts).
+import Icono from './Icono.astro';
+import { negocio } from '../data/negocio';
+import '../styles/secciones/escena.css';
+import '../styles/secciones/hero.css';
+---
+
+<header class="hero cielo" id="top">
+  <img class="sprite cielo__nube cielo__nube--a" src="/img/pixel/nube-1.webp" width="96" height="34" alt="" />
+  <img class="sprite cielo__nube cielo__nube--b" src="/img/pixel/nube-2.webp" width="72" height="44" alt="" />
+  <img class="sprite cielo__nube hero__nube" src="/img/pixel/nube-3.webp" width="110" height="28" alt="" />
+
+  <p class="hero__marca" aria-hidden="true"><span class="wordmark">{negocio.nombre}</span></p>
+
+  {/* Todo lo de adentro se mide en pixeles del dibujo: el conjunto se agranda con zoom */}
+  <div class="jefe" aria-hidden="true">
+    <img class="sprite" src="/img/pixel/jefe.webp" width="232" height="210" fetchpriority="high" alt="" />
+    <span class="sprite cuadros jefe__ojos"></span>
+    <span class="sprite cuadros jefe__golpe"></span>
+    <img class="sprite jefe__nave" src="/img/pixel/nave.webp" width="76" height="46" alt="" />
+    {[1, 2, 3].map((n) => <span class={`jefe__tiro jefe__tiro--${n}`} />)}
+  </div>
+
+  <div class="hero__texto wrap">
+    <h1 class="title titulo hero__titulo">
+      <span class="visually-hidden">{negocio.nombre}: </span>
+      <span class="placa">Tu turno</span> <span class="title__accent">de jugar.</span>
+      <span class="hero__lema">{negocio.lema}</span>
+    </h1>
+    <p class="hero__horario"><Icono nombre="clock" tam={16} />{negocio.horario.texto}</p>
+    <div class="hero__botones">
+      <a class="btn btn--primary btn--lg" href="#reservas">Aparta tu estación</a>
+      <a class="btn btn--ghost btn--lg" href="#tarifas">Ver tarifas</a>
+    </div>
+    <p class="hero__enlaces">
+      <a href={negocio.mapa} target="_blank" rel="noopener">Cómo llegar</a>
+      <a href="/enlaces/">Todos los enlaces</a>
+    </p>
+  </div>
+
+  <div class="hero__lado hero__lado--a" aria-hidden="true">
+    <span class="sprite cuadros arcade"></span>
+    <span class="sprite cuadros npc"></span>
+  </div>
+  <div class="hero__lado hero__lado--b" aria-hidden="true">
+    <img class="sprite" src="/img/pixel/sofa.webp" width="112" height="62" alt="" />
+  </div>
+</header>

@@ -1,0 +1,33 @@
+---
+// Preguntas frecuentes: se abren sin JavaScript (<details>) y el texto siempre va en la
+// página. Textos: data/preguntas.ts.
+import type { Pregunta } from '../data/preguntas';
+import { externo } from '../data/enlaces';
+import '../styles/secciones/preguntas.css';
+
+interface Props {
+  lista: Pregunta[];
+}
+const { lista } = Astro.props;
+---
+
+<section class="section" id="preguntas" aria-labelledby="t-preguntas">
+  <div class="wrap faq">
+    <img class="sprite faq__guia" src="/img/pixel/avatar-6.webp" width="72" height="72" alt="" loading="lazy" />
+    <h2 class="title titulo" id="t-preguntas">Preguntas <span class="title__accent">frecuentes</span></h2>
+    <div class="faq__list">
+      {
+        lista.map((p, i) => (
+          <details class="marco pliega faq__item" open={i === 0}>
+            <summary><h3 class="faq__q">{p.pregunta}</h3></summary>
+            <p class="faq__a">
+              {p.respuesta}
+              {p.enlace && ' '}
+              {p.enlace && <a href={p.enlace.href} {...externo(p.enlace.href)}>{p.enlace.texto}</a>}
+            </p>
+          </details>
+        ))
+      }
+    </div>
+  </div>
+</section>

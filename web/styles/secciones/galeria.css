@@ -1,0 +1,90 @@
+/* Void Arcade · Galería: "Conoce la sala" (fotos: data/galeria.json) */
+
+.galeria { position: relative; isolation: isolate; overflow-x: clip; }
+/* Estrellas solo detrás del titular y las filas, nunca bajo texto pequeño */
+.galeria::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: calc(400px + 40vw); z-index: -1; opacity: .6;
+  background: url('/img/pixel/estrellas.webp') 50% 0 / 480px; image-rendering: pixelated; mask: linear-gradient(#000 70%, transparent);
+}
+.galeria__titulo { font-size: clamp(3.75rem, 2rem + 7.4vw, 7.5rem); line-height: 1; }
+.galeria__titulo .title__accent { transform: rotate(-3deg); font-size: .7em; }
+.galeria__pie { display: grid; gap: 20px; justify-items: center; text-align: center; margin-bottom: clamp(48px, 6vw, 80px); }
+.galeria__pie:last-child { margin-bottom: 0; }
+.galeria__quietas { display: none; }
+
+/* Quietas: solo las fotos. Fila con scroll en el celular y cuadrícula desde 760px. */
+.filas {
+  display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory;
+  width: 100%; max-width: calc(var(--wrap) + var(--gutter) * 2); margin: clamp(32px, 4vw, 56px) auto;
+  padding: 4px var(--gutter) 12px; scrollbar-color: var(--c-marco) transparent;
+}
+.filas:focus-visible { outline-offset: -3px; }
+.fila, .tramo { display: contents; }
+.ficha { display: none; background: var(--c-surface); }
+.ficha--foto { display: block; flex: 0 0 84%; width: 84%; aspect-ratio: 4 / 3; object-fit: cover; scroll-snap-align: center; }
+.tramo[aria-hidden] .ficha--foto { display: none; }
+@media (min-width: 760px) {
+  .filas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; overflow: visible; }
+  .ficha--foto { width: 100%; }
+}
+
+/* En marcha. --alto es múltiplo de 72px, el tamaño de los avatares. */
+@media (prefers-reduced-motion: no-preference) {
+  .galeria__quietas { display: inline-flex; }
+  .galeria__quietas:has(:focus-visible) { outline: 3px solid var(--c-accent-hot); outline-offset: 3px; }
+  .galeria__quietas:has(:checked) { color: var(--c-on-accent); --btn: var(--c-accent); --luz: #FFC79A; --sombra: var(--c-accent-deep); }
+  .galeria:not(:has(.galeria__quietas :checked)) .filas {
+    --alto: 144px; --sep: 10px;
+    display: grid; grid-template-columns: none; gap: var(--sep); overflow: visible;
+    width: 108%; max-width: none; margin: clamp(56px, 8vw, 120px) -4%; padding: 0; transform: rotate(-4deg);
+  }
+  .galeria:not(:has(.galeria__quietas :checked)) .fila { display: flex; width: max-content; animation: banda 80s linear infinite; }
+  .galeria:not(:has(.galeria__quietas :checked)) .fila:nth-child(2) { animation-direction: reverse; animation-duration: 100s; }
+  .galeria:not(:has(.galeria__quietas :checked)) .fila:nth-child(3) { animation-duration: 90s; animation-delay: -30s; }
+  .galeria:not(:has(.galeria__quietas :checked)) .tramo { display: flex; gap: var(--sep); padding-right: var(--sep); }
+  .galeria:not(:has(.galeria__quietas :checked)) .ficha { display: block; flex: none; width: auto; max-width: none; height: var(--alto); aspect-ratio: 4 / 3; object-fit: cover; }
+  .galeria:not(:has(.galeria__quietas :checked)) .ficha--avatar { width: var(--alto); aspect-ratio: 1; background: none; image-rendering: pixelated; }
+  .ficha--apagada { filter: brightness(.36); }
+  .ficha:hover { filter: none; }
+  .filas:hover .fila, .filas:focus .fila { animation-play-state: paused !important; }
+  @media (min-width: 1000px) { .galeria:not(:has(.galeria__quietas :checked)) .filas { --alto: 216px; --sep: 14px; } }
+  @media (min-width: 1900px) { .galeria:not(:has(.galeria__quietas :checked)) .filas { --alto: 288px; } }
+}
+
+/* Clips: muebles de arcade. scripts/landing.js pone el <video> encima de la foto. */
+.clips {
+  display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory;
+  margin: 16px calc(var(--gutter) * -1) 0; padding-inline: var(--gutter); padding-bottom: 8px;
+  scrollbar-width: thin; scrollbar-color: var(--c-marco) transparent;
+}
+.clip {
+  --p: 5px; flex: 0 0 76%; scroll-snap-align: center;
+  display: grid; grid-template: auto auto 84px / minmax(0, 1fr); padding-inline: 16px;
+  background: linear-gradient(var(--c-surface-3) calc(100% - 84px), #4A3B34 0 calc(100% - 78px), var(--c-surface-2) 0);
+}
+.clip__caption {
+  grid-area: 1 / 1; display: grid; place-items: center; min-height: 60px; margin: 0 -16px 14px; padding: 12px 20px;
+  font-family: var(--f-display); font-weight: 600; font-size: 1.375rem; line-height: 1.1; text-align: center; color: var(--c-on-accent);
+  background: linear-gradient(#FFC79A 5px, var(--c-accent) 0 calc(100% - 5px), var(--c-accent-deep) 0);
+}
+.clip__media { grid-area: 2 / 1; width: 100%; height: 100%; aspect-ratio: 3 / 4; object-fit: cover; border: 5px solid var(--c-bg-deep); background: var(--c-bg-deep); }
+.title + .clips { margin-top: clamp(32px, 4vw, 56px); }
+/* Líneas de pantalla vieja */
+.clip::before { content: ""; grid-area: 2 / 1; z-index: 1; pointer-events: none; background: repeating-linear-gradient(transparent 0 3px, rgba(14, 12, 11, .22) 0 6px); }
+/* Moneda del tablero: gira mientras el clip está en marcha */
+.clip::after { content: ""; grid-area: 3 / 1; place-self: center start; width: 48px; height: 48px; background: url('/img/pixel/moneda.webp') 0 0 / 288px 48px; image-rendering: pixelated; }
+.clip.is-playing::after { --w: 48px; --n: 6; animation: cuadros .9s steps(6) infinite; }
+.clip__btn {
+  grid-area: 3 / 1; place-self: center end; display: grid; place-items: center; width: 56px; height: 56px; margin-top: 4px; padding: 0 0 6px; border: 0; cursor: pointer;
+  color: var(--c-on-accent); background: linear-gradient(#FFC79A 4px, var(--c-accent) 0 46px, var(--c-accent-deep) 0);
+  clip-path: polygon(0 8px, 4px 8px, 4px 4px, 8px 4px, 8px 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px, 100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px), calc(100% - 8px) 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px));
+}
+.clip__btn:hover { background: linear-gradient(#FFDCC0 4px, var(--c-accent-hot) 0 46px, var(--c-accent-deep) 0); }
+.clip__btn:active { transform: translateY(3px); }
+.clip__btn:focus-visible { outline: 4px solid var(--c-on-accent); outline-offset: -8px; }
+.clip__btn[hidden], .clip__pause, .clip.is-playing .clip__play { display: none; }
+.clip.is-playing .clip__pause { display: inline; }
+@media (min-width: 760px) and (max-width: 999px) { .clips:not(.intro__media *) .clip__caption { min-height: 84px; } }
+@media (min-width: 760px) {
+  .clips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; overflow: visible; margin-inline: 0; padding: 0; }
+}

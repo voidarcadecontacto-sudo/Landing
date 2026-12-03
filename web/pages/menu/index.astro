@@ -1,0 +1,38 @@
+---
+// /menu/: la carta completa. Productos y precios: data/menu.ts.
+import Pagina from '../../components/Pagina.astro';
+import Cabecera from '../../components/Cabecera.astro';
+import Menu from '../../components/Menu.astro';
+import { pesos, rangoHorario } from '../../data/negocio';
+import { categorias, cocina, especialidad } from '../../data/menu';
+import { paginas } from '../../data/paginas';
+import { preguntas } from '../../data/preguntas';
+import { nodoMenu } from '../../data/schema';
+
+const desde = (ids: string[]) =>
+  pesos(Math.min(...categorias.filter((c) => ids.includes(c.id)).flatMap((c) => c.productos.map((p) => p.precio))));
+const platos = [...cocina.productos].sort((a, b) => a.precio - b.precio);
+---
+
+<Pagina pagina={paginas.menu} preguntas={preguntas.menu} schema={[nodoMenu(paginas.menu.ruta)]}>
+  <Cabecera
+    nombre={paginas.menu.nombre}
+    texto={`Comida de la cocina desde ${pesos(platos[0].precio)}, ${especialidad.nombre} a ${pesos(especialidad.precio)}, gaseosas desde ${desde(['gaseosas'])} y snacks y dulces desde ${desde(['papas', 'dulces', 'mani'])}. Pides en caja y sigues con tus videojuegos, todos los días de ${rangoHorario}`}
+  >
+    <Fragment slot="titulo"><span class="placa">Menú</span> <span class="title__accent">de Void Arcade</span></Fragment>
+    <nav class="chips" aria-label="Partes del menú">
+      {[cocina, ...categorias].map((c) => <a class="chip" href={`#m-${c.id}`}>{c.titulo}</a>)}
+    </nav>
+    <Fragment slot="escena">
+      {['com-hamburguesa', 'com-bubble', 'com-ramen', 'com-gaseosa'].map((s) => <img class="sprite" src={`/img/pixel/${s}.webp`} width="48" height="48" alt="" />)}
+      <span class="sprite cuadros npc npc--2"></span>
+    </Fragment>
+  </Cabecera>
+
+  <Menu>
+    <Fragment slot="cabeza">
+      <h2 class="title titulo" id="t-menu">Todos <span class="title__accent">los precios.</span></h2>
+      <p class="lead">Primero lo de la cocina; después bebidas, paquetes y dulces, ordenados por precio.</p>
+    </Fragment>
+  </Menu>
+</Pagina>

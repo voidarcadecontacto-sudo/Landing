@@ -1,0 +1,93 @@
+/* Void Arcade · Menú: carta de restaurante arcade */
+
+/* Corazón y barra de vida sobre el título */
+.vida { display: flex; justify-content: center; align-items: center; gap: 12px; margin-bottom: 20px; }
+.menu-seccion .title { font-size: clamp(2.375rem, 1.4rem + 4.6vw, 5rem); line-height: 1; }
+
+.menu { display: grid; gap: 20px; }
+
+/* Especialidad de la casa */
+.dish { --marco: var(--c-accent); --relleno: #2E1A14; display: grid; padding: 14px; }
+.dish__media { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: 50% 60%; }
+.dish__body { display: grid; gap: 14px; justify-items: center; align-content: center; padding: 16px 8px 24px; text-align: center; }
+.dish__texto { display: grid; gap: 8px; }
+.dish__dibujo { zoom: 3; }
+.dish__kicker { font-size: var(--fs-lg); color: var(--c-accent-hot); }
+.dish__name { font-family: var(--f-display); font-weight: 600; font-size: clamp(2rem, 1.6rem + 1.6vw, 2.75rem); line-height: 1.02; text-wrap: balance; }
+.dish__price { margin: 10px 0 0; font-family: var(--f-display); font-weight: 600; font-size: clamp(3.25rem, 2.6rem + 2.2vw, 4.25rem); line-height: 1; }
+
+/* Categorías */
+.menu-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; min-width: 0; }
+.menu-group--card { padding: 14px; }
+.menu-group--card > :not(img) { margin-inline: 8px; }
+.menu-group__media { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: 50% 40%; }
+.menu-group__cabeza { display: flex; align-items: center; gap: 14px; }
+.menu-group__cabeza .badge { margin-top: 8px; }
+.mas18 { display: grid; place-items: center; width: 72px; height: 72px; background: var(--c-warn); color: var(--c-on-accent); font-family: var(--f-display); font-weight: 600; font-size: 1.75rem; }
+/* Portada en el celular: categorías cerradas, con el dibujo a la mitad */
+.menu-group.pliega { display: block; }
+.menu-group.pliega .menu-list { margin-top: 14px; }
+@media (max-width: 639px) {
+  .menu__board:has(.pliega) { gap: 0; padding-block: 8px; }
+  .menu-group.pliega + .menu-group { border-top: 3px solid var(--c-surface-3); }
+  .menu-group.pliega .menu-list { margin: 0 0 20px; }
+  .pliega .menu-group__cabeza { padding-block: 10px; }
+  .menu__board .pliega .sprite { zoom: 1; width: 48px; height: 48px; }
+  .menu__board .pliega .sprite--x4 { zoom: 2; width: 24px; height: 24px; }
+  .pliega .mas18 { width: 48px; height: 48px; font-size: 1.1875rem; }
+}
+.menu-group__title { font-size: var(--fs-h3); text-wrap: balance; }
+
+/* Nombre · puntos guía · precio */
+.menu-list { display: grid; gap: 2px; }
+.menu-list li { display: flex; align-items: baseline; gap: 10px; padding-block: 5px; }
+.menu-list li::after {
+  content: ""; order: 2; flex: 1; min-width: 16px; height: 3px;
+  background: repeating-linear-gradient(90deg, var(--c-marco) 0 3px, transparent 0 9px);
+}
+.menu-list__name { order: 1; font-size: 1.0625rem; line-height: 1.3; color: var(--c-ink); }
+.menu-list__price { order: 3; font-family: var(--f-display); font-weight: 600; font-size: 1.5rem; line-height: 1.1; color: var(--c-accent-hot); white-space: nowrap; }
+.menu-group--card .menu-list__name { font-size: 1.1875rem; font-weight: 600; }
+.menu-group--card .menu-list__price { font-size: 2rem; }
+
+.ramen { display: grid; grid-template-columns: auto 1fr; gap: 12px 16px; align-items: center; padding: 16px 0 8px; border-top: 3px solid var(--c-surface-3); }
+.ramen__title { font-size: var(--fs-h3); margin-bottom: 4px; }
+.ramen .chips { grid-column: 1 / -1; }
+
+/* Cada categoría es una casilla; la que pasa de 9 productos ocupa todo el ancho, en columnas */
+.menu__board { display: grid; gap: 40px clamp(32px, 4vw, 56px); padding: clamp(20px, 3vw, 40px); }
+/* Todos los dibujos ocupan 96x96 para que los títulos queden alineados */
+.menu__board .sprite { object-fit: none; }
+.menu__board .sprite--x3 { width: 32px; height: 32px; }
+.menu__board .sprite--x4 { width: 24px; height: 24px; }
+.menu__pie { text-align: center; }
+
+@media (min-width: 640px) {
+  .dish__body { grid-template-columns: auto 1fr; justify-items: start; gap: 8px 24px; padding: 20px 16px 24px; text-align: left; }
+  .dish__dibujo { grid-row: span 2; zoom: 4; }
+  .menu__board { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; }
+  .menu__board .menu-group__cabeza { min-height: 96px; }
+  .menu__board .mas18 { margin-inline: 12px; }
+  .menu-group--larga { grid-column: 1 / -1; padding-top: 32px; border-top: 3px solid var(--c-surface-3); }
+  .menu-group--larga .menu-list { display: block; columns: 2; column-gap: clamp(32px, 4vw, 56px); }
+  .menu-group--larga .menu-list li { break-inside: avoid; }
+}
+@media (min-width: 1000px) {
+  .menu { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); }
+  .dish { grid-template-rows: 1fr auto; }
+  .dish__media { aspect-ratio: auto; height: 100%; contain: size; }
+  .menu__board { grid-column: 1 / -1; }
+}
+@media (min-width: 1160px) {
+  .menu__board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .menu-group--larga .menu-list { columns: 3; }
+  /* Clienta con su bubble tea bajo la última categoría, que es corta */
+  .menu__board .menu-group:last-child .menu-list::after {
+    content: ""; justify-self: center; width: 112px; height: 152px; margin-top: 12px;
+    background: url('/img/pixel/jugador-2.webp') 0 0 / 448px 152px; image-rendering: pixelated;
+  }
+}
+@media (min-width: 1160px) and (prefers-reduced-motion: no-preference) {
+  .menu__board .menu-group:last-child .menu-list::after { animation: respira 1.2s steps(2) infinite; }
+}
+@keyframes respira { to { background-position-x: -224px; } }

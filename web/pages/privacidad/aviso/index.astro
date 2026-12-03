@@ -1,0 +1,63 @@
+---
+// /privacidad/aviso/: una hoja para imprimir y pegar en caja, con el QR de la política. Informa al
+// cliente antes de pedirle la autorización. Es el resumen de /privacidad/: si cambia allá, cambia aquí.
+// No sale en Google. El QR se hace con herramientas/qr.py.
+import Base from '../../../layouts/Base.astro';
+import '../../../styles/secciones/aviso.css';
+import { fechaLarga, legal, llamar, negocio, responsable, telefonoVisible } from '../../../data/negocio';
+
+const { calle, ciudad, departamento } = negocio.direccion;
+---
+
+<Base
+  titulo="Aviso de privacidad para imprimir | Void Arcade"
+  descripcion="Hoja para la caja de Void Arcade: para qué se usan los datos del Pase VOID y el QR de la política de privacidad."
+  ruta="/privacidad/aviso/"
+  indexar={false}
+  bodyClass="aviso"
+>
+  <p class="aviso__ayuda">Imprime esta hoja y pégala en caja, donde se lea antes de registrarse. <a href="/privacidad/">Volver a la política</a></p>
+  <main class="aviso__hoja" id="contenido">
+    <header>
+      <p class="aviso__marca">{negocio.nombre} · Aviso de privacidad</p>
+      <h1>Tus datos en el Pase VOID</h1>
+    </header>
+
+    <dl class="aviso__lista">
+      <div>
+        <dt>Quién los guarda</dt>
+        <dd>{responsable}, en la {calle} de {ciudad}, {departamento}.</dd>
+      </div>
+      <div>
+        <dt>Para qué</dt>
+        <dd>Guardamos tu nombre, tu teléfono o tu Instagram, y tus sellos y visitas, para sumar tus sellos, darte los premios y armar el ranking. Si muestras una historia para la hora gratis, guardamos también tu usuario, la fecha y la estación.</dd>
+      </div>
+      <div>
+        <dt>Sales en el ranking</dt>
+        <dd>El ranking es público y está en nuestra página. Sales con una parte de tu usuario o de tu nombre, nunca con tu teléfono.</dd>
+      </div>
+      <div>
+        <dt>Menores de edad</dt>
+        <dd>Solo con la autorización de su acudiente. Dar sus datos es opcional, en su pase no guardamos Instagram y su nombre no sale en el ranking.</dd>
+      </div>
+      <div>
+        <dt>Tú decides</dt>
+        <dd>Es voluntario: si no autorizas, no guardamos nada. Puedes conocer, corregir o borrar tus datos, retirar tu autorización y pedir prueba de ella. También puedes quejarte ante la Superintendencia de Industria y Comercio.</dd>
+      </div>
+      <div>
+        <dt>Hasta cuándo</dt>
+        <dd>Al terminar la temporada, a más tardar el {fechaLarga(legal.borradoMaximo)}, borramos tu nombre, tu teléfono y tu Instagram. Para las cuentas del local quedan, sin esos datos, el número de la tarjeta, si era de un menor y las fechas. Las copias de seguridad duran unos 30 días más.</dd>
+      </div>
+    </dl>
+
+    <footer class="aviso__pie">
+      <img src="/img/qr-privacidad.svg" width="200" height="200" alt="Código QR que abre la política de privacidad" />
+      <div>
+        <p class="aviso__grande">Lee la política completa</p>
+        <p>Escanea el código o entra a <a href="/privacidad/">{negocio.url.replace('https://', '')}/privacidad</a></p>
+        <p>¿Preguntas o cambios? Dinos en caja o escríbenos por WhatsApp al <a href={llamar}>{telefonoVisible}</a>.{legal.correoDatos && <> Correo: {legal.correoDatos}.</>}</p>
+        <p class="aviso__vigencia">Vigente desde el {fechaLarga(legal.vigenteDesde)}. Ley 1581 de 2012.</p>
+      </div>
+    </footer>
+  </main>
+</Base>

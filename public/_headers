@@ -1,21 +1,41 @@
-# Cabeceras para Cloudflare Pages
+# Cabeceras de los archivos estáticos mientras el dominio siga en Cloudflare.
+# En AWS las pone CloudFront (infra/web.yaml): si cambias algo aquí, cámbialo allá.
+#
+# Content-Security-Policy: todo sale de este mismo sitio. No se admiten scripts, estilos
+# ni atributos style="" en línea (los datos para Google, JSON-LD, no cuentan como script).
+#   img-src data:     imágenes pequeñas incrustadas
+#   media-src blob:   los clips de la portada se descargan y se reproducen desde memoria
+#   connect-src       a dónde puede pedir datos la página
+# Si el sitio se construye con PUBLIC_API_PASE=https://otra-direccion (la API del Pase en
+# otro dominio), agrega esa dirección, sin ruta, a connect-src en la regla /*:
+#   connect-src 'self' https://otra-direccion
+# La de /staff NO se toca: el panel solo funciona en el mismo dominio de la API.
 
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: SAMEORIGIN
   Permissions-Policy: geolocation=(), microphone=(), camera=()
+  Strict-Transport-Security: max-age=31536000
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
 
-# Assets con nombre estable: se pueden cachear mucho tiempo
-/img/*
-  Cache-Control: public, max-age=2592000
-/fonts/*
+# CSS, JS y fuentes que genera Astro: el nombre lleva un hash, así que nunca cambian.
+/assets/*
   Cache-Control: public, max-age=31536000, immutable
-/docs/*
-  Cache-Control: public, max-age=604800
 
-# El HTML debe revalidarse para que los cambios de precios salgan de una
-/
-  Cache-Control: public, max-age=0, must-revalidate
-/index.html
-  Cache-Control: public, max-age=0, must-revalidate
+# Fotos, dibujos, og.jpg y videos tienen nombre fijo: 1 día, para que al reemplazar uno se vea pronto.
+/img/*
+  Cache-Control: public, max-age=86400
+/video/*
+  Cache-Control: public, max-age=86400
+
+# El HTML no necesita regla: Cloudflare ya lo sirve con "max-age=0, must-revalidate",
+# así los cambios de precios salen de una.
+
+# Panel del equipo (Pase VOID): nunca en caché, ni en Google, ni dentro de otra página.
+# "! Content-Security-Policy" quita la de /* para poner la propia, más estricta.
+/staff/*
+  ! Content-Security-Policy
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'

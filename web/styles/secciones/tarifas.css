@@ -1,0 +1,86 @@
+/* Void Arcade · Tarifas: "Elige tu estación" */
+
+/* Texto a un lado y rejilla escalonada al otro */
+.elige { display: grid; gap: clamp(24px, 5vw, 72px); align-items: center; margin-bottom: clamp(56px, 8vw, 112px); }
+.elige__texto { display: grid; gap: 14px; justify-items: start; }
+.elige .title { font-size: clamp(3.25rem, 2rem + 4.8vw, 5.75rem); line-height: .96; }
+.elige .title__accent { display: block; }
+.elige__desde { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-family: var(--f-display); font-weight: 600; font-size: var(--fs-lg); color: var(--c-ink-soft); }
+.elige__precio { font-size: 2.25rem; line-height: 1; color: var(--c-ink); }
+/* Los galones del dibujo bajan: girados, señalan el precio */
+.elige__flechas { --w: 24px; --h: 40px; --n: 3; --dura: .9s; background-image: url('/img/pixel/flechas.webp'); transform: rotate(-90deg); margin-inline: 8px; }
+
+.piezas { max-width: 560px; }
+.pieza { --relleno: var(--c-bg); padding: 0; }
+.pieza.marco--vivo { --relleno: var(--c-surface-3); }
+.pieza .sprite { zoom: 2; }
+.pieza:hover { --marco: var(--c-ink); --relleno: var(--c-surface-3); animation: none !important; }
+
+/* Tarjetas con precio */
+.rates { display: grid; gap: 20px; }
+.rate { display: grid; grid-template-rows: auto 1fr; padding: 14px; }
+.rate__media { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+.rate__body { display: grid; gap: 14px; align-content: center; padding: 18px 8px 8px; }
+.rate__name { font-size: 1.5rem; line-height: 1.1; text-wrap: balance; }
+.rate__cabeza, .rate__fila { display: flex; align-items: center; gap: 16px; }
+.rate .price__value { font-size: clamp(2.75rem, 2.2rem + 1.4vw, 3.5rem); line-height: 1; }
+.rate .price { gap: 0 10px; margin-top: 4px; }
+.rate .price__unit { flex-basis: 100%; font-size: var(--fs-md); color: var(--c-ink-soft); }
+.rate__fila + .rate__fila { padding-top: 14px; border-top: 3px solid var(--c-surface-3); }
+
+.rate--sim { --marco: var(--c-ink); --relleno: var(--c-surface-2); }
+.rate--sim .rate__body { gap: 18px; }
+.rate--sim .rate__name { font-size: clamp(1.5rem, .7rem + 1.8vw, 2.5rem); }
+.rate__times li { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 10px; border-top: 3px solid var(--c-marco); }
+.rate__tiempo { font-family: var(--f-display); font-weight: 600; font-size: 1.375rem; color: var(--c-ink-soft); }
+.rate__times li:last-child .price__value { color: var(--c-accent); font-size: clamp(3.25rem, 2.4rem + 2.4vw, 4.5rem); }
+
+/* PC Gamer: la tarjeta naranja */
+.rate--pc { --relleno: var(--c-accent); --marco: #FFC79A; }
+.rate__arte { display: grid; place-items: end center; min-height: 216px; background: var(--c-bg-deep) url('/img/pixel/estrellas.webp') 50% 0 / 480px; image-rendering: pixelated; }
+.rate--pc .rate__name, .rate--pc .price__value, .rate--pc .price__unit { color: var(--c-on-accent); }
+.rate--pc .rate__fila + .rate__fila { border-top-color: var(--c-accent-deep); }
+
+/* Extras: datos en fila, separados por una raya inclinada */
+.extras { display: grid; gap: 28px; margin-top: clamp(40px, 5vw, 64px); }
+.extras__item { display: flex; align-items: center; gap: 18px; }
+.extras__nombre { font-size: var(--fs-lg); color: var(--c-ink-soft); }
+.extras .note { max-width: 30em; }
+.tarifas__pie { margin-top: 40px; text-align: center; }
+
+@media (min-width: 620px) {
+  .rates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rate--sim, .rate--pc { grid-column: 1 / -1; }
+  /* contain: size evita que la foto estire la tarjeta */
+  .rate:not(.rate--sim) { grid-template-rows: minmax(220px, 1fr) auto; }
+  .rate:not(.rate--sim) .rate__media { aspect-ratio: auto; contain: size; height: 100%; }
+  .elige { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+  .elige .piezas { justify-self: end; width: 100%; }
+}
+@media (min-width: 620px) and (max-width: 899px) {
+  .rate--pc { grid-template: auto / 1fr 1fr !important; }
+  .rate--pc .rate__body { padding-left: 28px; }
+}
+@media (min-width: 900px) {
+  .rates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rate--pc { grid-column: auto; }
+  .rate--sim { grid-template: auto / minmax(0, 7fr) minmax(0, 5fr); }
+  .rate--sim .rate__body { padding: 8px 20px 8px 36px; }
+  .rate--sim .rate__media { aspect-ratio: auto; contain: size; height: 100%; min-height: 440px; object-position: 50% 80%; }
+  .extras { grid-template-columns: 1fr auto; justify-content: space-between; align-items: center; }
+  .extras__item + .extras__item { position: relative; padding-left: 64px; }
+  .extras__item + .extras__item::before { content: ""; position: absolute; left: 12px; top: 50%; width: 4px; height: 44px; margin-top: -22px; background: var(--c-marco); transform: rotate(30deg); }
+}
+
+/* La selección recorre las piezas a saltos, como al escoger personaje */
+@media (prefers-reduced-motion: no-preference) {
+  .pieza { animation: elegir 9s steps(1) infinite; animation-delay: calc((var(--f, 0) * 3 + var(--c, 0) - 4) * 1s - 9s); }
+  .pieza:nth-child(3n + 2) { --c: 1; }
+  .pieza:nth-child(3n) { --c: 2; }
+  .pieza:nth-child(n + 4) { --f: 1; }
+  .pieza:nth-child(n + 7) { --f: 2; }
+}
+@keyframes elegir {
+  0% { --marco: var(--c-ink); --relleno: var(--c-surface-3); }
+  11.11%, 100% { --marco: var(--c-marco); --relleno: var(--c-bg); }
+}

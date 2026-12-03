@@ -1,0 +1,86 @@
+---
+// Cabecera común de todas las páginas: SEO, redes, iconos, fuentes y datos estructurados.
+import '../styles/styles.css';
+import pixel from '../fonts/PixelifySans-var.woff2?url';
+import numeros from '../fonts/Jersey10-numeros.woff2?url';
+import barlow from '../fonts/Barlow-400.woff2?url';
+import { negocio } from '../data/negocio';
+
+interface Props {
+  titulo: string;
+  descripcion: string;
+  /** Ruta canónica con barra final, p. ej. "/menu/". */
+  ruta: string;
+  ogTitulo?: string;
+  ogDescripcion?: string;
+  /** Nodos de schema.org para el @graph de la página. */
+  schema?: Record<string, unknown>[];
+  indexar?: boolean;
+  bodyClass?: string;
+}
+
+const {
+  titulo,
+  descripcion,
+  ruta,
+  ogTitulo = titulo,
+  ogDescripcion = descripcion,
+  schema,
+  indexar = true,
+  bodyClass,
+} = Astro.props;
+const canonica = new URL(ruta, negocio.url).href;
+const og = `${negocio.url}/img/og.jpg`;
+// "<" escapado: un texto nunca puede cerrar el <script>.
+const jsonld =
+  schema && JSON.stringify({ '@context': 'https://schema.org', '@graph': schema }).replace(/</g, '\\u003c');
+---
+
+<!doctype html>
+<html lang="es-CO">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{titulo}</title>
+    <meta name="description" content={descripcion} />
+    <meta
+      name="robots"
+      content={indexar ? 'index, follow, max-image-preview:large, max-snippet:-1' : 'noindex, nofollow'}
+    />
+    <meta name="theme-color" content="#0E0C0B" />
+    {
+      indexar && (
+        <Fragment>
+          <link rel="canonical" href={canonica} />
+          <meta name="geo.region" content="CO-CUN" />
+          <meta name="geo.placename" content={negocio.direccion.ciudad} />
+          <meta property="og:type" content="website" />
+          <meta property="og:locale" content="es_CO" />
+          <meta property="og:site_name" content={negocio.nombre} />
+          <meta property="og:title" content={ogTitulo} />
+          <meta property="og:description" content={ogDescripcion} />
+          <meta property="og:url" content={canonica} />
+          <meta property="og:image" content={og} />
+          <meta property="og:image:width" content="1200" />
+          <meta property="og:image:height" content="630" />
+          <meta
+            property="og:image:alt"
+            content="Void Arcade en letras pixeladas, con su máscara, un PC gamer y un plato de ramen sobre la ciudad de noche"
+          />
+          <meta name="twitter:card" content="summary_large_image" />
+        </Fragment>
+      )
+    }
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/img/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="preload" href={pixel} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={numeros} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={barlow} as="font" type="font/woff2" crossorigin />
+    <slot name="head" />
+    {jsonld && <script is:inline type="application/ld+json" set:html={jsonld} />}
+  </head>
+  <body class={bodyClass}>
+    <slot />
+  </body>
+</html>

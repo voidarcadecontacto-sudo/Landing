@@ -1,0 +1,4 @@
+# Solo para probar en tu computador. Copia este archivo como .dev.vars (no se sube a Git).
+# Clave para crear el primer admin en http://localhost:8788/staff/. Cámbiala.
+# La de producción es otra: la crea infra/publicar.sh en infra/.secretos-<entorno>.
+SETUP_KEY=cambia-esto

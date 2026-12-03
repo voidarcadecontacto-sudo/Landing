@@ -1,0 +1,17 @@
+---
+// Interruptor "Pausar el movimiento": va en la barra (Nav) y en las páginas que no la llevan
+// (/enlaces/ y 404), una vez por página. Es una casilla real: el CSS pausa todo con :has()
+// (styles.css, "Movimiento") y funciona sin JavaScript. scripts/landing.js lo recuerda en las demás
+// páginas y pausa también los clips. Con movimiento reducido en el sistema no sale: ya está quieto.
+---
+
+<label class="quieto" title="Pausar el movimiento">
+  <input class="visually-hidden" type="checkbox" id="quieto" autocomplete="off" />
+  <span class="visually-hidden">Pausar el movimiento</span>
+  <svg width="32" height="32" viewBox="0 0 16 16" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true">
+    <path class="quieto__pausa" d="M4 3h3v10H4zM9 3h3v10H9z" />
+    <path class="quieto__sigue" d="M5 2h2v2h2v2h2v4H9v2H7v2H5z" />
+  </svg>
+</label>
+
+<script src="../scripts/landing.js"></script>

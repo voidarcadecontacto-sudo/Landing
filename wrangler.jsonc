@@ -1,12 +1,11 @@
 {
-  // Configuración de Cloudflare Workers para un sitio 100% estático.
-  // No hay código de Worker: solo se sirven los archivos de public/.
-  // El asistente de Cloudflare ejecuta `npx wrangler deploy` y lee este archivo.
+  // Copia estática en landing.voidarcadecontacto.workers.dev, sin la API del Pase.
+  // voidarcadecy.com apunta a AWS: ver infra/README.md.
   "name": "landing",
   "compatibility_date": "2026-08-22",
+  "build": { "command": "npm run build" },
   "assets": {
-    "directory": "./public",
-    // Sirve public/404.html con código HTTP 404 cuando la ruta no existe.
+    "directory": "./dist",
     "not_found_handling": "404-page"
   }
 }

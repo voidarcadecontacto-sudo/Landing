@@ -1,0 +1,119 @@
+---
+// Temporada: el Pase VOID en un pergamino y la historia de Instagram. Las fechas salen de
+// config/temporada.json.
+import Icono from './Icono.astro';
+import Foto from './Foto.astro';
+import { bajo, type Nivel } from './niveles';
+import { fechaLarga, pesos, temporada } from '../data/negocio';
+import { compraSelloComida } from '../data/pase';
+import '../styles/secciones/escena.css';
+import '../styles/secciones/temporada.css';
+
+interface Props {
+  nivel?: Nivel;
+}
+const { nivel: H = 'h2' } = Astro.props;
+const Sub = bajo(H);
+const unidades = [
+  ['d', 'Días'],
+  ['h', 'Horas'],
+  ['m', 'Min'],
+  ['s', 'Seg'],
+];
+---
+
+<section class="season" id="temporada" aria-labelledby="t-temporada">
+  <img class="sprite cielo__nube season__nube season__nube--a" src="/img/pixel/nube-2.webp" width="72" height="44" loading="lazy" alt="" />
+  <img class="sprite cielo__nube season__nube season__nube--b" src="/img/pixel/nube-1.webp" width="96" height="34" loading="lazy" alt="" />
+  <div class="wrap">
+    <span class="sprite cuadros season__galones" aria-hidden="true"></span>
+    <div class="section__head section__head--centro">
+      <p class="eyebrow">Del {fechaLarga(temporada.inicio)} al {fechaLarga(temporada.fin)}</p>
+      <H class="title titulo season__titulo" id="t-temporada">Junta sellos, <span class="title__accent">gana horas.</span></H>
+      <p class="lead lead--texto">Dos dinámicas para cerrar el año: llena tu Pase VOID, la tarjeta de sellos virtual, o sube una historia a Instagram.</p>
+    </div>
+  </div>
+
+  <div class="season__noche">
+    <article class="perg">
+      <span class="perg__rollo perg__rollo--a" aria-hidden="true"></span>
+      <span class="perg__rollo perg__rollo--b" aria-hidden="true"></span>
+      <header class="perg__cabeza">
+        <span class="sprite cuadros npc npc--4" aria-hidden="true"></span>
+        <Sub class="season__title">Pase VOID: junta sellos, cambia premios</Sub>
+      </header>
+      <div class="stamp-card" role="img" aria-label="Tarjeta Pase VOID de 5 sellos. Con 3 sellos ganas bebida y 1 hora; con 5, ramen y 2 horas.">
+        <div class="stamp-card__top">
+          <img class="sprite" src="/img/pixel/logo-pixel.webp" alt="" width="64" height="64" loading="lazy" />
+          <div>
+            <p class="stamp-card__name">Pase VOID</p>
+            <p class="stamp-card__sub">Tarjeta virtual de 5 sellos</p>
+          </div>
+        </div>
+        <ol class="stamp-card__slots">
+          {['horas', 'comida', 'vacio', 'vacio', 'vacio'].map((s, i) => (
+            <li class:list={['sello', (i === 2 || i === 4) && 'sello--premio']}>
+              <img class="sprite" src={`/img/pixel/sello-${s}.webp`} width="32" height="32" loading="lazy" alt="" />{i + 1}
+            </li>
+          ))}
+        </ol>
+        <dl class="stamp-card__prizes">
+          <div><dt>3 sellos</dt><dd>Bebida + 1 hora</dd></div>
+          <div><dt>5 sellos</dt><dd>Ramen + 2 horas</dd></div>
+        </dl>
+      </div>
+      <div class="perg__texto">
+        <ul class="rules">
+          <li><strong>1 sello</strong> por cada 2 horas pagadas.</li>
+          <li><strong>1 sello</strong> por una comida de {pesos(compraSelloComida)} o más (lo que vale un ramen).</li>
+          <li>Máximo <strong>2 sellos por visita</strong>. El premio de 5 sellos pide mínimo 2 sellos de comida.</li>
+        </ul>
+        <p class="note">La tarjeta vence 30 días después de entregada. Consulta tus sellos y el ranking con tu teléfono, tu @instagram o el número de tu tarjeta.</p>
+      </div>
+
+      {/* Cuenta regresiva: la muestra scripts/landing.js. Antes de la temporada dice
+           "arranca en"; durante, "termina en"; después se oculta. */}
+      <div
+        class="countdown"
+        id="countdown"
+        hidden
+        data-start={`${temporada.inicio}T00:00:00-05:00`}
+        data-end={`${temporada.fin}T23:59:59-05:00`}
+      >
+        <p class="countdown__label" data-countdown-label>El Pase VOID arranca en</p>
+        <div class="countdown__units" role="timer" aria-live="off">
+          {
+            unidades.map(([u, nombre]) => (
+              <div class="countdown__unit">
+                <span class="countdown__digits" data-unit={u} />
+                <span class="countdown__name">{nombre}</span>
+              </div>
+            ))
+          }
+        </div>
+      </div>
+      <a class="btn btn--lg perg__boton" href="/pase/">
+        Consulta tus sellos
+        <Icono nombre="arrow" />
+      </a>
+      <img class="sprite perg__bonsai" src="/img/pixel/bonsai.webp" width="64" height="72" loading="lazy" alt="" />
+    </article>
+  </div>
+
+  <div class="wrap">
+    <article class="season__story">
+      <div class="season__photos" aria-hidden="true">
+        <Foto class="foto-pixel" base="/img/fotos/publico" anchos={[400, 800]} sizes="(min-width: 760px) 240px, 40vw" width={400} height={300} alt="" />
+        <Foto class="foto-pixel" base="/img/sitio/carta-bebidas" anchos={[320, 640]} sizes="(min-width: 760px) 240px, 46vw" width={320} height={427} alt="" />
+      </div>
+      <div class="season__cuento">
+        <Sub class="season__title">Sube una historia y <span class="title__accent">juega 1 hora gratis</span></Sub>
+        <ul class="rules">
+          <li>Publica una historia en Instagram etiquetando a <strong>@voidarcadecy</strong> y la ubicación del local.</li>
+          <li>Muéstrala en caja y ganas <strong>1 hora de juego gratis</strong>. Si además consumes comida, la <strong>bebida va por nuestra cuenta</strong>.</li>
+        </ul>
+        <p class="note">Requisito: mínimo 1 hora pagada. Una vez por semana por cuenta de Instagram. La hora gratis se usa ese mismo día o en tu próxima visita dentro de 7 días, según la disponibilidad de consolas.</p>
+      </div>
+    </article>
+  </div>
+</section>
