@@ -83,9 +83,9 @@ En `config/temporada.json`, con formato año-mes-día. Los dos días cuentan:
 { "inicio": "2026-12-03", "fin": "2027-01-12" }
 ```
 
-De ahí salen los textos, la cuenta regresiva y las fechas en que la API acepta sellos. Hay que
-publicar **en los dos lados**: la página (Cloudflare) y AWS. Si no, la página dice una fecha y la caja
-aplica otra. Si cambia el fin, revisa también `borradoMaximo` en `web/data/negocio.ts`.
+De ahí salen los textos, la cuenta regresiva y las fechas en que la API acepta sellos. Después
+del merge corre `./infra/publicar.sh prod`, que actualiza la página y la API a la vez. Si cambia el
+fin, revisa también `borradoMaximo` en `web/data/negocio.ts`.
 
 El valor mínimo de la compra de comida para un sello ($20.000) está en las reglas de `api/` y en
 textos de `/pase` y `/staff`. Si cambia, búscalo con `grep -rnE "20\.?000" api web`. Lo mismo con las
@@ -181,19 +181,13 @@ verde antes de hacerlo.
 
 ## Publicar
 
-1. Crea una rama, haz el cambio y corre `npm run verificar`.
-2. Abre un pull request a `main` y espera las pruebas en verde.
-3. El merge publica la página en Cloudflare, que lee `wrangler.jsonc`: construye y sube `dist/`.
-
-**API y panel del Pase (AWS):** se publican aparte y a mano, con [`infra/README.md`](infra/README.md).
-Ahí están también los costos, las copias de la base y cómo borrar.
-
-### Publicar un cambio
-
-1. Pruebas en verde en el pull request. Para verlo antes: `./infra/publicar.sh prueba`.
+1. Crea una rama, haz el cambio, corre `npm run verificar` y abre un pull request a `main`. Espera las
+   pruebas en verde. Para verlo antes: `./infra/publicar.sh prueba`.
 2. Une a `main`.
 3. Desde `main` actualizado: `./infra/publicar.sh prod`.
 4. Comprueba en `voidarcadecy.com`: `/pase/` abre, una consulta responde y el ranking carga.
+
+Los costos, las copias de la base y cómo borrar están en [`infra/README.md`](infra/README.md).
 
 La primera vez, entra a `/staff/` y crea el primer admin con la `SETUP_KEY` de `infra/.secretos-prod`.
 
