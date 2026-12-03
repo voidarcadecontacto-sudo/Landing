@@ -18,6 +18,9 @@ fotos-galeria/originales/
 # Secretos de AWS (los crea infra/publicar.sh)
 infra/.secretos*
 
+# Copias de la base: tienen datos de clientes
+*.sqlite
+
 # Astro
 dist/
 .astro/

@@ -158,16 +158,22 @@ escribió primero, la petición se repite completa con los datos nuevos (`infra/
   intento se **reserva antes** de calcular el PBKDF2 con un INSERT condicionado (atómico). Un ingreso
   correcto libera **solo su propio intento**: nadie puede alternar su PIN con intentos sobre otra cuenta.
   Desactivar a alguien olvida sus aparatos. Cambiarle el PIN también, salvo el aparato desde donde se cambia.
-  Un **PIN nuevo** borra además los fallos de esa cuenta en los aparatos del equipo: entra de una vez, sin
-  esperar. De cada persona se recuerdan los 20 aparatos más recientes.
+  Un **PIN nuevo** borra además todos los fallos de esa cuenta, también los de aparatos nuevos. Los de otras
+  cuentas siguen contando para el tope por red y el general. De cada persona se recuerdan los 20 aparatos
+  más recientes.
+- **Cambia los PIN desde la caja.** Si el admin lo hace desde otro aparato y en la caja solo había entrado
+  esa persona, la caja pasa a ser un aparato nuevo: el tope por red o el general todavía pueden frenarla
+  hasta 15 minutos, y más si el ataque sigue. Para evitarlo, que al menos un admin entre una vez en la caja:
+  con eso sigue siendo del equipo.
 - Lo que no cubre: mientras dure un ataque, un aparato nuevo puede quedar frenado (entra primero desde la
   caja). Entrar desde un computador de clientes lo deja como aparato conocido: **no uses el panel ahí**.
+  Si el único admin se queda por fuera, mira [qué hacer](#el-único-admin-no-puede-entrar).
 - **Setup sin límite de intentos**, a propósito: `SETUP_KEY` tiene 96 bits aleatorios y no se adivina
   probando. Con un límite, cualquiera podría impedir que el dueño cree su cuenta.
 - **Iniciales únicas** entre el equipo activo. No hay índice único en la base: si una base vieja trae dos
   personas con las mismas, cada una sigue entrando con su PIN, el panel avisa "Iniciales repetidas" y hay
   que corregirlas antes de cambiarles el PIN.
-- **Reactivar** a alguien exige un PIN nuevo.
+- **Reactivar** a alguien exige un PIN nuevo, distinto del que tenía. Los demás cambios de PIN no se comparan.
 - API Gateway limita cada parte por separado: la tabla está en [`infra/README.md`](../infra/README.md#costo-estimado),
   "Límites de la API".
 - Sesión: token aleatorio de 32 bytes en cookie `void_staff` `HttpOnly; Secure; SameSite=Strict;
@@ -186,26 +192,137 @@ escribió primero, la petición se repite completa con los datos nuevos (`infra/
   `Cache-Control: no-store`. Las cabeceras de la página están en `infra/web.yaml` (AWS) y
   `public/_headers` (Cloudflare); las de la API, en `api/http.js`.
 
+### El único admin no puede entrar
+
+Lo mejor es que no pase: ten **dos admins** y que cada uno haya entrado en la caja y en su celular.
+
+1. **Entra desde un aparato del equipo.** Sirve cualquiera donde alguien haya ingresado en los últimos 180
+   días, como la caja, si no le borraron las cookies. Ahí no cuentan los fallos de aparatos nuevos. Si es otro
+   admin el que entra, que te ponga un PIN nuevo.
+2. **Si no hay ninguno, espera:** 15 minutos, o hasta 24 horas si a tu cuenta le hicieron 50 intentos en el
+   día. Si el ataque sigue, se puede volver a llenar.
+3. **Si no puedes esperar u olvidaste el PIN**, el dueño lo arregla en la base, desde este repo, con permisos
+   de AWS y sin nadie usando el panel. La `SETUP_KEY` no sirve: solo crea el primer empleado.
+
+Descarga la base en una carpeta temporal, fuera del repo porque tiene datos de clientes, y quita los frenos
+de ingreso:
+
+```bash
+BUCKET=void-arcade-prod-base-<cuenta>
+export COPIA="$(mktemp -d)/copia.sqlite"
+ETAG=$(aws s3api get-object --bucket $BUCKET --key pase.sqlite "$COPIA" --query ETag --output text)
+sqlite3 "$COPIA" 'DELETE FROM login_attempts'
+```
+
+Solo si olvidaste el PIN: pega esta línea sola, escribe el PIN nuevo (no se ve) y Enter.
+
+```bash
+read -rs PIN
+```
+
+Cambia `AB` por tus iniciales. Debe decir `Cuentas cambiadas (debe ser 1): 1`; si no, no sigas.
+
+```bash
+export PIN INICIALES=AB
+node --input-type=module -e "
+  import { DatabaseSync } from 'node:sqlite';
+  import { hashPin } from './api/auth.js';
+  import { pinNuevoValido } from './api/reglas.js';
+  const { COPIA, PIN, INICIALES } = process.env;
+  if (pinNuevoValido(PIN) === false) throw new Error('PIN: 6 a 8 dígitos, sin fechas ni secuencias');
+  const { hash, salt } = await hashPin(PIN);
+  const r = new DatabaseSync(COPIA)
+    .prepare(\"UPDATE staff SET pin_hash = ?, pin_salt = ? WHERE initials = ? AND role = 'admin' AND active = 1\")
+    .run(hash, salt, INICIALES);
+  console.log('Cuentas cambiadas (debe ser 1):', r.changes);"
+unset PIN
+```
+
+Súbela. Si falla con 412, alguien usó el panel mientras tanto: repite desde el principio.
+
+```bash
+aws s3api put-object --bucket $BUCKET --key pase.sqlite --body "$COPIA" \
+  --content-type application/vnd.sqlite3 --if-match "$ETAG"
+rm "$COPIA"
+```
+
+Entra enseguida: ese aparato queda como conocido.
+
 ## Datos personales (Ley 1581 de 2012)
 
 La política que lee el cliente está en `/privacidad/` (`web/pages/privacidad/`). Si cambia lo que se
-guarda, cambian las dos.
+guarda, cambian las dos, y también el resumen impreso de `/privacidad/aviso/`.
 
 - **Autorización.** Sin la casilla de autorización no se crea el jugador. Para un menor, la da su
-  acudiente. Se guarda la fecha y quién la registró. Los jugadores de antes quedan con "falta la
-  autorización" en la ficha, hasta que el equipo la pida y la registre.
+  acudiente. El equipo informa **al pedirla**, sin esperar la pregunta: el panel trae qué decir (para qué se
+  usan los datos y cómo sale en el ranking) y el enlace a la política. En caja va además el aviso impreso
+  (`/privacidad/aviso/`). Se guarda la fecha y quién la registró. Los jugadores de antes quedan con "falta
+  la autorización" en la ficha, hasta que el equipo la pida y la registre.
 - **Historias sin pase.** Solo se registran si la persona autoriza guardar su @ (casilla del formulario; la
-  API la exige cuando la cuenta no tiene pase). La fecha y el empleado son los de la historia.
+  API la exige cuando la cuenta no tiene pase). El panel trae qué decirle. La fecha y el empleado son los
+  de la historia.
 - **Borrar a un jugador** (admin, ficha → "Borrar sus datos personales", escribiendo su código). Quedan sin
   contenido el nombre, el teléfono, el Instagram, los motivos de anulación y, en sus historias, el @, la
-  persona y la estación (puede ser texto libre; esa historia deja de contar para la regla de 4 horas). La fila queda vacía para no dañar los conteos, deja de salir en el panel, la consulta y el
-  ranking, y su código no se vuelve a usar. Si una historia quedó solo con un @, se borra aparte.
+  persona y la estación (puede ser texto libre; esa historia deja de contar para la regla de 4 horas). Para no
+  dañar los conteos quedan el código, si era menor y las fechas de registro, tarjetas, sellos, premios e
+  historias. Deja de salir en el panel, la consulta y el ranking, y su código no se vuelve a
+  usar. Si una historia quedó solo con un @, se borra aparte.
 - **Al terminar la temporada** el panel avisa al admin. En Equipo → "Datos de los clientes" se borran los
   datos de todos, escribiendo `BORRAR TODO`. También se borra la IP de los
   ingresos fallidos. **No es automático**: primero se cierran premios y métricas.
 - Después de borrar, la base se compacta (`VACUUM`) para que el texto no quede en espacios libres del archivo.
 - **Copias.** El bucket guarda las versiones anteriores de la base **30 días**. Lo borrado sigue en esas
   copias hasta que vencen. Si se restaura una copia vieja, hay que repetir los borrados hechos después de ella.
+- **Riesgo aceptado.** Al borrar a alguien también se olvida que ya tuvo su historia de la semana. Si se registra
+  otra vez, puede cobrar otra hora gratis esa misma semana. Evitarlo exigiría guardar su @ después de
+  borrarlo. Como solo borra un admin, se acepta.
+
+### Repetir los borrados tras restaurar una copia
+
+Cada borrado que queda guardado escribe una línea en el registro de la Lambda, sin datos personales (`empleado`
+es su id):
+
+```
+{"evento":"borrado","tipo":"jugador","codigo":"V-0012","fecha":"…","empleado":1}
+{"evento":"borrado","tipo":"historia","id":34,"fecha":"…","empleado":1}
+{"evento":"borrado","tipo":"temporada","fecha":"…","empleado":1}
+```
+
+1. **Antes de restaurar**, saca la lista. Del registro: CloudWatch → Logs Insights →
+   `/aws/lambda/void-arcade-prod-api`, desde la fecha de la copia hasta hoy:
+
+   ```
+   fields @timestamp, @message
+   | filter @message like /"evento":"borrado"/
+   | sort @timestamp asc
+   ```
+
+   Y siempre, también de la base que vas a reemplazar (descárgala igual que la copia, sin `--version-id` y
+   con otro nombre). Al borrar a un jugador se borran sus historias, pero el registro no las nombra una por una:
+
+   ```sql
+   SELECT id FROM stories WHERE station = 'Borrada' AND player_id IS NULL;
+   ```
+
+   ¿Ya restauraste? La base que reemplazaste queda como versión anterior otros 30 días.
+2. Descarga la copia como dice [`infra/README.md`](../infra/README.md#volver-a-una-copia-anterior-de-la-base) y,
+   **antes de subirla**, borra en ella las historias: cambia `34` por los ids de las dos listas, separados por
+   comas.
+
+   ```bash
+   sqlite3 copia.sqlite "UPDATE stories SET ig = NULL, station = 'Borrada', station_key = NULL
+     WHERE id IN (34) AND player_id IS NULL; VACUUM;"
+   ```
+
+3. Súbela y repite los demás en el panel: `jugador`, en su ficha, con el código; `temporada`, en Equipo → Datos de
+   los clientes. Si un código no aparece, esa persona se registró después de la copia: sus historias sueltas ya
+   quedaron borradas en el paso 2.
+4. **Hazlo antes de registrar a alguien.** Los códigos posteriores a la copia se vuelven a usar, y después
+   podrías borrar a otra persona.
+
+**Copias de 29 días o más:** el registro dura 30 días y las copias también, pero S3 puede tardar un día más en
+borrarlas. Para esas, saca también los jugadores de la base que vas a reemplazar:
+`SELECT code, deleted_at FROM players WHERE deleted_at IS NOT NULL`.
 
 ## API (JSON). Errores: `{ "error": "mensaje en español para mostrar tal cual" }` con 400/401/403/404/409/429.
 

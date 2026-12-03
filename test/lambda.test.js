@@ -16,7 +16,7 @@ Object.assign(process.env, {
 after(() => rmSync(carpeta, { recursive: true, force: true }));
 
 // ── S3 simulado: un solo archivo, con las mismas reglas de If-Match ──
-const s3 = { objeto: null, pedidos: [], fallo: null };
+const s3 = { objeto: null, version: 0, pedidos: [], fallo: null, respuestaPerdida: null };
 const errorS3 = (name, httpStatusCode) => Object.assign(new Error(name), { name, $metadata: { httpStatusCode } });
 globalThis.s3Simulado = async ({ tipo, entrada }) => {
   s3.pedidos.push(tipo);
@@ -28,7 +28,8 @@ globalThis.s3Simulado = async ({ tipo, entrada }) => {
   }
   const calza = s3.objeto ? entrada.IfMatch === s3.objeto.ETag : entrada.IfNoneMatch === '*';
   if (!calza) throw errorS3('PreconditionFailed', 412);
-  s3.objeto = { ETag: `"${s3.pedidos.length}"`, Metadata: entrada.Metadata, datos: entrada.Body };
+  s3.objeto = { ETag: `"${++s3.version}"`, Metadata: entrada.Metadata, datos: entrada.Body };
+  s3.respuestaPerdida?.();
   return { ETag: s3.objeto.ETag };
 };
 const SDK = `
@@ -53,7 +54,7 @@ function pedir(method, rawPath, { headers = {}, body, cuerpo /* ya en base64 */ 
 }
 
 describe('infra/lambda.mjs', () => {
-  beforeEach(() => { s3.pedidos = []; s3.fallo = null; });
+  beforeEach(() => { s3.pedidos = []; s3.fallo = null; s3.respuestaPerdida = null; });
 
   test('sin el secreto de CloudFront no pasa nada, ni siquiera se lee la base', async () => {
     for (const valor of [undefined, '', 'otro', `${SECRETO}x`, SECRETO.replace(/.$/, 'X')]) {
@@ -148,5 +149,66 @@ describe('infra/lambda.mjs', () => {
     assert.equal((await pedir('GET', '/api/evento')).statusCode, 405);
     assert.equal(registro.mock.callCount(), 0);
     assert.deepEqual(s3.pedidos, []);
+  });
+
+  test('cada borrado deja una línea en el registro, sin datos personales y solo si quedó guardado', async (t) => {
+    const registro = t.mock.method(console, 'log', () => {});
+    t.mock.method(console, 'error', () => {});
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-10T20:00:00Z') });
+    let cookie;
+    const panel = async (method, ruta, body = {}) => {
+      const r = await pedir(method, `/api/staff/${ruta}`, { body, headers: cookie && { cookie } });
+      if (r.cookies?.length) cookie = r.cookies.map((c) => c.split(';')[0]).join('; ');
+      return { estado: r.statusCode, ...JSON.parse(r.body) };
+    };
+    const lineas = () => {
+      const l = registro.mock.calls.map((c) => JSON.parse(c.arguments[0]));
+      registro.mock.resetCalls();
+      return l;
+    };
+    const fallarPut = (veces, error) => { s3.fallo = (tipo) => { if (tipo === 'Put' && veces-- > 0) throw error; }; };
+
+    const { staff } = await panel('POST', 'setup', { setupKey: 'clave-de-prueba', name: 'Ana', initials: 'AN', pin: '482915' });
+    const alta = async (n) => (await panel('POST', 'jugadores', { name: `Secreto ${n}`, phone: `300000000${n}`, consent: true })).player;
+    const borrar = ({ id, code }) => panel('POST', `jugadores/${id}/borrar`, { confirm: code });
+    const historia = await panel('POST', 'historias', { ig: '@secreto.ig', station: 'PC 1', paidHourConfirmed: true, consent: true });
+    const [uno, dos] = [await alta(1), await alta(2)];
+    const base = { evento: 'borrado', fecha: '2026-12-10T20:00:00.000Z', empleado: staff.id };
+
+    // Código de otro, o S3 caído: no se borró nada.
+    assert.equal((await borrar({ ...uno, code: dos.code })).estado, 400);
+    fallarPut(1, errorS3('InternalError', 500));
+    assert.equal((await borrar(uno)).estado, 503);
+    s3.fallo = null;
+    assert.equal((await panel('GET', `jugadores/${uno.id}`)).estado, 200, 'sigue ahí');
+    assert.deepEqual(lineas(), []);
+
+    // Otra caja escribió primero dos veces: la petición se repite, la línea sale una vez.
+    fallarPut(2, errorS3('PreconditionFailed', 412));
+    s3.pedidos = [];
+    assert.equal((await borrar(uno)).estado, 200);
+    assert.equal(s3.pedidos.filter((p) => p === 'Put').length, 3);
+    assert.deepEqual(lineas(), [{ ...base, tipo: 'jugador', codigo: uno.code }]);
+
+    // La subida quedó, pero se perdió la respuesta: el borrado sí ocurrió.
+    s3.respuestaPerdida = () => { throw errorS3('TimeoutError', 500); };
+    assert.equal((await borrar(dos)).estado, 200);
+    s3.respuestaPerdida = null;
+    assert.deepEqual(lineas(), [{ ...base, tipo: 'jugador', codigo: dos.code }]);
+    assert.equal((await borrar(dos)).estado, 404);
+
+    assert.equal((await panel('POST', `historias/${historia.story.id}/borrar-cuenta`)).estado, 200);
+    assert.deepEqual(lineas(), [{ ...base, tipo: 'historia', id: historia.story.id }]);
+    assert.equal((await panel('POST', `historias/${historia.story.id}/borrar-cuenta`)).estado, 200);
+    assert.deepEqual(lineas(), [], 'ya estaba borrada');
+
+    assert.equal((await panel('POST', 'datos/borrar', { confirm: 'BORRAR TODO' })).estado, 409, 'en temporada');
+    t.mock.timers.setTime(new Date('2027-01-20T20:00:00Z').getTime());
+    await panel('POST', 'login', { initials: 'AN', pin: '482915' });
+    await alta(3);
+    assert.equal((await panel('POST', 'datos/borrar', { confirm: 'BORRAR TODO' })).jugadores, 1);
+    assert.deepEqual(lineas(), [{ ...base, fecha: '2027-01-20T20:00:00.000Z', tipo: 'temporada' }]);
+    assert.equal((await panel('POST', 'datos/borrar', { confirm: 'BORRAR TODO' })).jugadores, 0);
+    assert.deepEqual(lineas(), [], 'no había nada que borrar');
   });
 });

@@ -144,11 +144,15 @@ export function crearInstancia({ almacen, archivo, migraciones, env }) {
       try {
         const migrada = await sincronizar();
         const base = new BaseD1(db, limites);
+        const avisos = []; // líneas para el registro, solo si este intento queda guardado
         const res = await worker.fetch(
           new Request(request.url, { method: request.method, headers: request.headers, body: cuerpo }),
-          { ...env, DB: base },
+          { ...env, DB: base, alGuardar: (aviso) => avisos.push(aviso) },
         );
-        if ((!base.sucia && !migrada) || (await confirmar())) return res;
+        if ((!base.sucia && !migrada) || (await confirmar())) {
+          if (base.sucia) for (const aviso of avisos) console.log(JSON.stringify(aviso));
+          return res;
+        }
       } catch (err) {
         soltar(); // nunca dejar en memoria algo que no quedó guardado
         throw err;

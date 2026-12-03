@@ -21,12 +21,21 @@ export const negocio = {
   },
 } as const;
 
-/** Datos legales de /privacidad/. Los que estén vacíos no se muestran: llénalos solo con datos reales. */
-export const legal: { razonSocial: string; nit: string; correoDatos: string } = {
+/**
+ * Datos legales de /privacidad/ y del aviso de caja. Los tres primeros solo los puede llenar el dueño,
+ * con datos reales: vacíos no se muestran. Las fechas van como año-mes-día.
+ * `borradoMaximo` es un compromiso del dueño con los clientes: el sistema NO borra solo. Antes de ese
+ * día un admin entra al panel → Equipo → "Datos de los clientes" y borra los datos de la temporada.
+ */
+export const legal: { razonSocial: string; nit: string; correoDatos: string; vigenteDesde: string; borradoMaximo: string } = {
   razonSocial: '',
   nit: '',
   correoDatos: '',
+  vigenteDesde: '2026-12-03',
+  borradoMaximo: '2027-01-31',
 };
+/** Quién responde por los datos: "Nombre, NIT 000". */
+export const responsable = `${legal.razonSocial || negocio.nombre}${legal.nit && `, NIT ${legal.nit}`}`;
 
 /** Fechas del Pase VOID, inclusive y en hora de Bogotá (config/temporada.json). */
 export const temporada = temporadaJson;

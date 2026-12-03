@@ -166,7 +166,9 @@ Resources:
       ApiId: !Ref Api
       StageName: $default
       AutoDeploy: true
-      # Cada ruta con su tope: un abuso en lo publico no frena el panel del equipo.
+      # Cada ruta con su tope: un abuso en /api/pase o en los clics no gasta el cupo del panel.
+      # El de /api/staff/* es de toda la ruta, no por persona: tambien lo gastan llamadas sin
+      # sesion (login, me), asi que un ataque directo ahi si puede frenar la caja (ver README).
       # El general es mayor que la suma de todos, para que nunca sea el que corta.
       DefaultRouteSettings: { ThrottlingRateLimit: 40, ThrottlingBurstLimit: 80 }
       RouteSettings:
@@ -209,7 +211,7 @@ Resources:
           '/docs/menu-juegos.pdf': '/#tarifas',
           '/docs/fiestas-eventos.pdf': '/fiestas/'
         };
-        var CARPETAS = ['/menu', '/simulador', '/fiestas', '/torneos', '/enlaces', '/pase', '/privacidad', '/staff'];
+        var CARPETAS = ['/menu', '/simulador', '/fiestas', '/torneos', '/enlaces', '/pase', '/privacidad', '/privacidad/aviso', '/staff'];
         function ir(codigo, destino) {
           return { statusCode: codigo, headers: { location: { value: destino } } };
         }

@@ -250,8 +250,8 @@ export async function reservarIntento(db, { clase, equipo, cuenta, ip }) {
   throw new HttpError(
     429,
     clase === 'nuevo'
-      ? 'Hay demasiados intentos fallidos desde aparatos nuevos. Espera 15 minutos o entra desde la caja u otro aparato donde el equipo ya haya ingresado.'
-      : 'Demasiados intentos con el PIN incorrecto en esta cuenta. Espera 15 minutos. Si sigue frenada u olvidaste tu PIN, pídele uno nuevo a un admin: con ese entras de una vez.',
+      ? 'Hay demasiados intentos fallidos desde aparatos nuevos. Entra desde la caja u otro aparato donde el equipo ya haya ingresado. Si no puedes, pídele un PIN nuevo a un admin. Si con ese sigue frenado, espera 15 minutos.'
+      : 'Demasiados intentos con el PIN incorrecto en esta cuenta. Espera 15 minutos o entra desde otro aparato donde ya hayas ingresado. Si no puedes u olvidaste tu PIN, pídele uno nuevo a un admin, ojalá puesto desde este mismo aparato.',
   );
 }
 

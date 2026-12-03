@@ -17,6 +17,7 @@ import {
   reservarIntento,
   staffConPin,
   staffDeSesion,
+  verificarPin,
 } from './auth.js';
 import * as db from './db.js';
 import { errorJson, exigir, HttpError, idDeRuta, json, leerJson } from './http.js';
@@ -370,6 +371,15 @@ async function patchJugador(ctx) {
 
 // ── Borrado de datos personales (solo admin) ───────────────────────────────
 
+/**
+ * Deja constancia del borrado fuera de la base, para repetirlo si se restaura una copia vieja
+ * (docs/pase-void.md). Sin datos personales. Se anota antes de borrar: infra/base.mjs solo lo
+ * escribe si el borrado quedó guardado.
+ */
+function anotarBorrado(ctx, tipo, cual = {}) {
+  ctx.env.alGuardar({ evento: 'borrado', tipo, ...cual, fecha: ctx.ahoraIso, empleado: ctx.staff.id });
+}
+
 /** POST { confirm: 'V-0012' } — el admin escribe el código para no borrar a otro por error. */
 async function postBorrarJugador(ctx) {
   const id = idDeRuta(ctx.params.id, 'jugador');
@@ -379,6 +389,7 @@ async function postBorrarJugador(ctx) {
   if (normalizarCodigo(confirm) !== jugador.code) {
     throw new HttpError(400, `Para borrar sus datos escribe su código: ${jugador.code}.`);
   }
+  anotarBorrado(ctx, 'jugador', { codigo: jugador.code });
   await db.borrarDatos(ctx.db, id, { staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso });
   return json({ ok: true, code: jugador.code });
 }
@@ -390,7 +401,11 @@ async function postBorrarCuentaHistoria(ctx) {
   const h = await db.historiaPorId(ctx.db, id);
   if (!h) throw new HttpError(404, 'No encontramos esa historia.');
   if (h.player_id) throw new HttpError(409, 'Esta historia es de un jugador con pase. Borra sus datos desde su ficha.');
-  await db.borrarCuentaHistoria(ctx.db, id);
+  // Repetirlo no escribe otra línea: ya no hay nada que borrar.
+  if (h.ig !== null) {
+    anotarBorrado(ctx, 'historia', { id });
+    await db.borrarCuentaHistoria(ctx.db, id);
+  }
   return json({ ok: true });
 }
 
@@ -410,6 +425,7 @@ async function postBorrarDatos(ctx) {
     throw new HttpError(409, `La temporada termina el ${fechaLarga(ctx.fin)}. Los datos de todos se pueden borrar desde el día siguiente.`);
   }
   if (confirm !== CONFIRMA_TEMPORADA) throw new HttpError(400, `Para confirmar escribe ${CONFIRMA_TEMPORADA}.`);
+  anotarBorrado(ctx, 'temporada');
   return json(await db.borrarDatos(ctx.db, null, { staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso }));
 }
 
@@ -693,6 +709,9 @@ async function patchEquipo(ctx) {
   if (body.pin !== undefined) {
     const pin = String(body.pin).trim();
     if (!pinNuevoValido(pin)) throw new HttpError(400, MENSAJE_PIN_NUEVO);
+    if (cambios.active && !actual.active && (await verificarPin(pin, actual.pin_hash, actual.pin_salt))) {
+      throw new HttpError(400, 'Ese es el PIN que tenía antes. Para reactivar a esta persona escribe uno distinto.');
+    }
     Object.assign(cambios, await hashPin(pin));
   }
   // En una base vieja con iniciales repetidas cada quien sigue entrando con su PIN, pero hay

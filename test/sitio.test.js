@@ -13,6 +13,7 @@ import temporada from '../config/temporada.json' with { type: 'json' };
 const DIST = resolve(import.meta.dirname, '..', process.env.DIST || 'dist');
 const SITIO = 'https://voidarcadecy.com';
 const KB = 1024;
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 // Pesos máximos. Si una foto o un clip se pasa, comprímelo; no subas el número.
 const MAX_PORTADA = 40 * KB; // HTML + CSS + JS de la portada, comprimidos
@@ -262,9 +263,24 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
       const tel = p.de('a').some((a) => a.href === 'tel:+573103420856');
       if (p.ruta !== '/404.html' && !(tel && p.texto.includes('310 342 0856'))) f.push('falta el teléfono visible con tel:');
       if (p.indexable && p.ruta !== '/privacidad/' && !p.de('a').some((a) => a.href === '/privacidad/')) f.push('falta el enlace a /privacidad/');
-      if (p.de('input').filter((a) => a.id === 'quieto' && a.type === 'checkbox').length !== 1) f.push('falta el interruptor para pausar el movimiento');
+      // El aviso para imprimir no tiene nada que se mueva.
+      if (p.ruta !== '/privacidad/aviso/' && p.de('input').filter((a) => a.id === 'quieto' && a.type === 'checkbox').length !== 1) f.push('falta el interruptor para pausar el movimiento');
       return f;
     });
+  });
+
+  test('privacidad: vigencia, fecha tope de borrado y aviso para caja que dice lo mismo', () => {
+    const [politica, aviso] = ['/privacidad/', '/privacidad/aviso/'].map((r) => paginas.find((p) => p.ruta === r));
+    assert.ok(aviso && !aviso.indexable, '/privacidad/aviso/ debe existir y llevar noindex');
+    assert.ok(aviso.de('img').some((a) => a.src === '/img/qr-privacidad.svg'), 'al aviso le falta el QR');
+    const fechas = (p) => ['igente desde el', 'a más tardar el'].map((t) => new RegExp(`${t} (\\d+) de ([a-z]+) de (\\d{4})`).exec(p.texto)?.slice(1));
+    assert.ok(fechas(politica).every(Boolean), 'a /privacidad/ le falta la vigencia o la fecha tope de borrado');
+    assert.deepEqual(fechas(aviso), fechas(politica));
+    // La última hora gratis por historia vence 7 días después del cierre: borrar antes la quitaría.
+    const [d, m, a] = fechas(politica)[1];
+    const tope = Date.UTC(a, MESES.indexOf(m), d);
+    assert.ok(tope > Date.parse(temporada.fin) + 7 * 864e5, 'legal.borradoMaximo (web/data/negocio.ts) debe ir más de 7 días después del fin de la temporada');
+    assert.match(politica.texto, /ni las fechas de tus sellos\. Sí se ve cuándo vence tu tarjeta/);
   });
 
   test('negocio para Google: pin de Maps, fotos del local y ningún código postal inventado', () => {
@@ -293,7 +309,6 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
   });
 
   test('las fechas del Pase son las de config/temporada.json', () => {
-    const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     const larga = (iso) => { const [a, m, d] = iso.split('-').map(Number); return `${d} de ${MESES[m - 1]} de ${a}`; };
     const rango = `${larga(temporada.inicio)} al ${larga(temporada.fin)}`;
     assert.ok(temporada.inicio <= temporada.fin, 'La temporada termina antes de empezar');

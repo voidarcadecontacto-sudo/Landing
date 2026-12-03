@@ -623,6 +623,24 @@ async function main() {
   paso('límite de consultas públicas por red');
 
   // ── Intentos de ingreso ──
+  // PIN nuevo en una tableta donde solo entró el cajero, mientras alguien falla con sus iniciales desde
+  // fuera. El admin lo cambia desde otro aparato y la tableta deja de ser conocida: igual debe entrar.
+  const tb = esperar(
+    await api('POST', '/api/staff/equipo', { cookie: admin, body: { name: 'Tableta Prueba', initials: 'TB', role: 'cajero', pin: '604817' } }),
+    201,
+    'cajero de la tableta',
+  );
+  const primera = await entrar('TB', '604817', { ip: '10.5.0.1' });
+  esperar(primera, 200, 'primer ingreso en la tableta');
+  const enTableta = { ip: '10.5.0.1', cookie: primera.equipo };
+  for (let i = 1; i <= 10; i++) esperar(await entrar('TB', '000000', { ip: `10.5.${i}.1` }), 401, 'PIN malo desde fuera');
+  esperar(await entrar('TB', '604817', { ip: '10.5.99.1' }), 429, 'cuenta frenada para aparatos nuevos');
+  esperar(await entrar('TB', '604817', enTableta), 200, 'la tableta conocida entra');
+  esperar(await api('PATCH', `/api/staff/equipo/${tb.staff.id}`, { cookie: admin, body: { pin: '395162' } }), 200, 'PIN nuevo desde otro aparato');
+  esperar(await entrar('TB', '395162', enTableta), 200, 'PIN nuevo en la tableta tras 10 fallos desde fuera');
+  esperar(await entrar('TB', '604817', { ip: '10.5.98.1' }), 401, 'el PIN viejo ya no sirve');
+  // Solo se perdonan los fallos de esa cuenta: quedan 1 de AP y 1 de TB, y el freno global de abajo los cuenta.
+
   // Caja: aparato donde el cajero ya entró. Está en la MISMA red que el atacante.
   const RED = '10.3.3.3';
   const caja = await entrar('CP', '580274', { ip: RED });
@@ -664,8 +682,8 @@ async function main() {
   const fallos = [];
   for (let i = 0; i < 40; i++) fallos.push((await entrar(`Q${String.fromCharCode(65 + (i % 20))}`, '000000', { ip: `10.20.${i}.1` })).status);
   const hasta = fallos.indexOf(429);
-  // Ya había 5 (RED) + 1 (PIN ajeno al inicio) + 5 (IPv6).
-  assert.equal(hasta, 30 - 11, `el freno global entra a los 30 fallos (${fallos})`);
+  // Ya había 5 (RED) + 1 (PIN ajeno al inicio) + 1 (PIN viejo en TB) + 5 (IPv6).
+  assert.equal(hasta, 30 - 12, `el freno global entra a los 30 fallos (${fallos})`);
   assert.ok(fallos.slice(hasta).every((x) => x === 429));
   esperar(await entrar('CP', '580274', { ip: '10.77.0.1' }), 429, 'aparato nuevo con el freno global puesto');
   esperar(await entrar('CP', '580274', conCaja), 200, 'con el freno global puesto, la caja entra');
@@ -730,6 +748,9 @@ async function main() {
   esperar(await entrar('CP', '580274', conCaja), 429, 'al desactivarlo, la caja deja de ser un aparato conocido');
   esperar(await editar({ active: true }), 400, 'reactivar sin PIN nuevo');
   esperar(await editar({ active: true, pin: '123456' }), 400, 'reactivar con PIN débil');
+  const mismo = await editar({ active: true, pin: '580274' });
+  esperar(mismo, 400, 'reactivar con el mismo PIN de antes');
+  assert.match(mismo.data.error, /PIN que tenía antes/);
   const reemplazo = esperar(
     await api('POST', '/api/staff/equipo', { cookie: admin, body: { name: 'Carla Pérez', initials: 'CP', role: 'cajero', pin: '907153' } }),
     201,
@@ -739,6 +760,7 @@ async function main() {
   esperar(await editar({ initials: 'cpz' }), 200, 'cambiar iniciales');
   esperar(await editar({ initials: 'CP' }), 409, 'cambiar a iniciales ocupadas');
   esperar(await editar({ active: true, pin: '864203' }), 200, 'reactivar con PIN nuevo');
+  esperar(await editar({ active: true, pin: '864203' }), 200, 'fuera de la reactivación no se compara con el PIN actual');
   // En un aparato que ya conoce al admin: el freno global de la prueba anterior sigue puesto.
   esperar(await entrar('CPZ', '864203', { cookie: setup.equipo }), 200, 'alguien nuevo entra en un aparato del equipo');
   esperar(await entrar('CP', '907153', { cookie: setup.equipo }), 200, `ingreso de ${reemplazo.staff.name}`);
@@ -751,7 +773,7 @@ async function main() {
     'PIN nuevo desde la misma caja',
   );
   esperar(await entrar('CP', '730592', { cookie: setup.equipo }), 200, 'entra de una vez con el PIN nuevo');
-  paso('equipo: desactivar corta la sesión y el aparato, reactivar exige PIN nuevo, iniciales únicas entre activos, PIN nuevo quita el bloqueo');
+  paso('equipo: desactivar corta la sesión y el aparato, reactivar exige un PIN nuevo y distinto, iniciales únicas entre activos, PIN nuevo quita el bloqueo');
 
   // ── Logout ──
   esperar(await api('POST', '/api/staff/logout', { cookie: admin }), 200, 'logout');

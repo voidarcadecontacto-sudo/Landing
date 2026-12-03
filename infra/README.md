@@ -64,7 +64,7 @@ La cuenta de AWS tiene otros proyectos. Todo lo de Void Arcade empieza por
 |---|---|---|
 | Bucket S3 de la página: privado, cifrado, solo HTTPS | `void-arcade-<entorno>-sitio-<cuenta>` | `sitio` |
 | Lambda y su rol de IAM | `void-arcade-<entorno>-api` | `api` |
-| Registros de la Lambda: errores y clics (30 días) | `/aws/lambda/void-arcade-<entorno>-api` | `api` |
+| Registros de la Lambda: errores, clics y borrados (30 días) | `/aws/lambda/void-arcade-<entorno>-api` | `api` |
 | Registros de acceso de la API (30 días) | `/aws/vendedlogs/void-arcade-<entorno>-acceso` | `api` |
 | API Gateway (HTTP API) | `void-arcade-<entorno>-api` | `api` |
 | Distribución de CloudFront | comentario `void-arcade-<entorno>-cdn` | `cdn` |
@@ -95,8 +95,8 @@ No hay cuota fija: solo se paga lo que se usa. Cálculo de ejemplo en `us-east-1
 
 Las capas gratis son de toda la cuenta: si los otros proyectos ya las gastan, el valor sube un poco.
 
-**Límites de la API.** Cada parte tiene su tope en API Gateway, así un abuso en lo público no frena el
-panel. No cuestan nada y al pasarse responden 429:
+**Límites de la API.** Cada parte tiene su tope en API Gateway, así un abuso en las consultas o los
+clics no gasta el cupo del panel. No cuestan nada y al pasarse responden 429:
 
 | Ruta | Por segundo | Pico |
 |---|---|---|
@@ -181,7 +181,10 @@ CloudFormation (Create stack → With existing resources).
 ## Volver a una copia anterior de la base
 
 Cada escritura deja la versión anterior 30 días. Restaurar también deja versión, así que se puede
-deshacer. Hazlo sin nadie usando el panel:
+deshacer. Hazlo sin nadie usando el panel.
+
+**Restaurar deshace los borrados de datos personales.** Lee esto **antes de subir la copia**:
+[`docs/pase-void.md`](../docs/pase-void.md#repetir-los-borrados-tras-restaurar-una-copia).
 
 ```bash
 BUCKET=void-arcade-prod-base-<cuenta>
@@ -197,7 +200,7 @@ aws s3api put-object --bucket $BUCKET --key pase.sqlite --body copia.sqlite \
   --content-type application/vnd.sqlite3
 ```
 
-`copia.sqlite` tiene datos de clientes: bórrala al terminar.
+`copia.sqlite` tiene datos de clientes: no la subas a Git y bórrala al terminar.
 
 ## Dominio (pendiente)
 

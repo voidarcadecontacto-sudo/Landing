@@ -563,7 +563,7 @@ a.chip:focus-visible { outline-offset: -3px; }
   /* Sube y baja a saltos, como en una consola vieja */
   .flota, .cielo__nube { animation: flota 4s steps(6) infinite; }
   .cielo__nube--b { animation-delay: -2s; }
-  .banda:hover .banda__pista, .banda-caja:focus .banda__pista { animation-play-state: paused; }
+  .banda:hover .banda__pista { animation-play-state: paused; }
 
   /* Interruptor "Pausar el movimiento" y lo que no está en pantalla (scripts/landing.js). Siguen la
      barra, que cambia con el scroll, y el sello que cae una sola vez: pausados quedarían invisibles. */

@@ -20,7 +20,7 @@ Incluye el **Pase VOID**: `/pase` para los clientes y `/staff` para el equipo.
 | `web/` | El resto de la página (Astro): `pages`, `components`, `styles`, `scripts` |
 | `api/`, `migrations/` | Reglas y base de datos del Pase VOID ([detalle](docs/pase-void.md)) |
 | `infra/` | Todo lo de AWS ([guía](infra/README.md)) |
-| `herramientas/` | Scripts de Python que generan la galería y los dibujos pixelados |
+| `herramientas/` | Scripts de Python que generan la galería, los dibujos pixelados y el QR de privacidad |
 | `test/` | Pruebas automáticas |
 
 `dist/` es la página ya construida. Se genera sola: no la edites.
@@ -57,7 +57,9 @@ precios van en pesos, sin puntos ni signo: `12000`.
 | Horario | `web/data/negocio.ts` → `horario`: cambia `abre`, `cierra` **y** `texto` |
 | Teléfono de WhatsApp, dirección, mapa, redes | `web/data/negocio.ts` |
 | Razón social, NIT y correo para `/privacidad/` | `web/data/negocio.ts` → `legal` (vacíos no salen) |
+| Desde cuándo rige la política y fecha tope de borrado | `web/data/negocio.ts` → `legal`: `vigenteDesde` y `borradoMaximo` |
 | Texto de `/privacidad/` | `web/pages/privacidad/index.astro`. Debe decir lo que de verdad hace el sistema |
+| Aviso para la caja | `web/pages/privacidad/aviso/index.astro` ([imprimirlo](#aviso-de-privacidad-para-la-caja)) |
 | Paquetes de fiesta | `web/data/fiestas.ts` |
 | Torneos | `web/data/torneos.ts` (el más nuevo de primero; con `inicio`, Google lo recibe como evento) |
 | Botones de `/enlaces/` | `web/data/enlaces.ts` |
@@ -84,11 +86,19 @@ En `config/temporada.json`, con formato año-mes-día. Los dos días cuentan:
 
 De ahí salen los textos, la cuenta regresiva y las fechas en que la API acepta sellos. Hay que
 publicar **en los dos lados**: la página (Cloudflare) y AWS. Si no, la página dice una fecha y la caja
-aplica otra.
+aplica otra. Si cambia el fin, revisa también `borradoMaximo` en `web/data/negocio.ts`.
 
 El valor mínimo de la compra de comida para un sello ($20.000) está en las reglas de `api/` y en
 textos de `/pase` y `/staff`. Si cambia, búscalo con `grep -rnE "20\.?000" api web`. Lo mismo con las
 demás reglas: empieza por [`docs/pase-void.md`](docs/pase-void.md).
+
+### Aviso de privacidad para la caja
+
+`https://voidarcadecy.com/privacidad/aviso/` es una hoja en blanco y negro con lo esencial y el QR de
+`/privacidad/`. Ábrela, imprímela (`Ctrl + P` o `Cmd + P`; carta o A4, una hoja) y pégala donde se lea antes de
+registrarse. No sale en Google. Si cambias `legal` o el texto, vuelve a imprimirla.
+
+El QR (`public/img/qr-privacidad.svg`) solo se rehace si cambia la dirección: `python3 herramientas/qr.py`.
 
 ### Fotos de la galería
 
@@ -181,14 +191,38 @@ Ahí están también los costos, las copias de la base y cómo borrar.
 
 ### Antes de unir a main
 
-El orden importa: si se une primero, `/pase` queda publicada sin su API.
+Sigue los pasos en orden y no pases al siguiente hasta que el anterior funcione. **Unir va de último**: si se
+une primero, `/pase/` queda publicada sin su API y dice que no está disponible.
 
 1. Pruebas en verde en el pull request.
 2. Publica la API de producción: `./infra/publicar.sh prod` ([guía](infra/README.md#publicar)).
 3. Entra a `/staff/` en la URL de CloudFront y crea el primer admin con la `SETUP_KEY`.
-4. Conecta el dominio con la API, con una de las dos opciones de [Dominio](#dominio-pendiente).
+4. Conecta el dominio con la API, con **una** de las dos opciones de [Dominio](#dominio-pendiente). Si lo
+   dejas en Cloudflare, la variable y el cambio de `connect-src` van antes de unir: toman efecto con el merge.
 5. Une a `main`.
-6. Comprueba en `voidarcadecy.com`: `/pase/` abre y una consulta responde.
+6. Comprueba en `voidarcadecy.com`: `/pase/` abre, una consulta responde y el ranking carga.
+
+**¿La página tiene que salir antes que la API?** Entonces, en el mismo pull request, cambia el botón de la
+barra: en `web/components/Nav.astro`, `boton` queda así.
+
+```ts
+boton = { texto: 'Reservar', href: ancla('reservas', ruta), variante: 'primary' },
+```
+
+Une, y cuando termines los pasos 2 a 4 vuelve a poner
+`{ texto: 'Pase VOID', href: '/pase/', variante: 'primary' }` y publica. Mientras tanto no registres
+jugadores: `/pase/` avisa que no está disponible.
+
+**Datos personales.** Lo hace el dueño; los tres primeros, antes de registrar al primer jugador real:
+
+- [ ] Llena `razonSocial`, `nit` y `correoDatos` en `web/data/negocio.ts` → `legal`, con datos reales, y
+  publica. Confirma también `vigenteDesde`: no puede ser anterior al día en que se publica la política.
+- [ ] Imprime el [aviso](#aviso-de-privacidad-para-la-caja) **después** de llenar `legal` y pégalo en caja.
+- [ ] Lee el QR impreso con un celular: debe abrir `/privacidad/`.
+- [ ] **Antes del 31 de enero de 2027** (`borradoMaximo`): entra al panel → Equipo → "Datos de los
+  clientes" y borra los datos de la temporada. Se puede desde el día siguiente al cierre, pero espera a que no
+  queden horas gratis por usar (vencen a los 7 días). Nadie lo hace por ti y la política lo promete: pon un
+  recordatorio.
 
 **Ajustes de la zona en Cloudflare.** Los hace el dueño, una sola vez y sin esperar el merge. Valen
 mientras el dominio pase por Cloudflare (nube naranja); en AWS ya los hace CloudFront:

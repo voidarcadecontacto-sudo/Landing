@@ -655,6 +655,10 @@
 
   // ── Nuevo jugador ───────────────────────────────────────────────────────
   const fNuevo = $('#f-nuevo');
+  // Lo que el equipo debe decir al pedir la autorización. Debe coincidir con /privacidad/.
+  const avisoDatos = (minor) => minor
+    ? 'Dile primero a su mamá, papá o acudiente, en persona: usamos sus datos para sumar sellos, dar premios y armar el ranking, que es público. Ahí sale solo con su número enmascarado (Jugador V-00**), sin su nombre. Es opcional.'
+    : 'Dile primero: usamos sus datos para sumar sellos, dar premios y armar el ranking, que es público. Ahí sale con una parte de su @ o de su nombre.';
   function syncMinor() {
     const minor = $('#n-minor').checked;
     $('#n-ig-field').hidden = minor;
@@ -665,9 +669,7 @@
     // Cambiar de adulto a menor (o al revés) cambia quién autoriza: se vuelve a preguntar.
     $('#n-consent').checked = false;
     $('#n-consent-title').textContent = minor ? 'Su acudiente autoriza guardar sus datos' : 'El jugador autoriza guardar sus datos';
-    $('#n-consent-text').textContent = minor
-      ? 'Pregúntale a su mamá, papá o acudiente, en persona. Se usan solo para el Pase VOID.'
-      : 'Pregúntale antes de marcar. Se usan solo para el Pase VOID.';
+    $('#n-consent-text').textContent = avisoDatos(minor);
     if (minor) $('#n-ig').value = '';
   }
   $('#n-minor').addEventListener('change', syncMinor);
@@ -1090,9 +1092,10 @@
   function addConsent() {
     const p = state.player.player;
     openDialog({
-      title: '¿Autoriza guardar sus datos?',
-      html: `<p>${p.isMinor ? 'Pregúntale a la mamá, el papá o el acudiente de' : 'Pregúntale a'} <strong>${esc(p.name)} (${esc(p.code)})</strong>. Se usan solo para el Pase VOID.</p>
-        <p><a href="/privacidad/" target="_blank" rel="noopener">Ver la política de privacidad</a></p>
+      title: p.isMinor ? '¿Su acudiente autoriza guardar sus datos?' : '¿Autoriza guardar sus datos?',
+      html: `<p><strong>${esc(p.name)} (${esc(p.code)})</strong></p>
+        <p>${avisoDatos(p.isMinor)}</p>
+        <p>Muéstrale la <a href="/privacidad/" target="_blank" rel="noopener">política de privacidad</a>.</p>
         <p>Queda registrado con la fecha y tus iniciales. Si no autoriza, pídele a un admin que borre sus datos.</p>`,
       confirmLabel: 'Sí, autoriza',
       onConfirm: async () => {
@@ -1528,7 +1531,7 @@
       // Reactivar también exige un PIN nuevo.
       openDialog({
         title: s.active ? `Nuevo PIN para ${s.name}` : `¿Reactivar a ${s.name}?`,
-        html: `<p>Escribe un PIN nuevo (6 a 8 dígitos, sin fechas ni secuencias) y entrégaselo en persona. ${s.active ? 'Sus sesiones abiertas se cierran.' : `Entra con sus iniciales, ${esc(s.initials)}. El PIN anterior ya no sirve.`}</p>`,
+        html: `<p>Escribe un PIN nuevo (6 a 8 dígitos, sin fechas ni secuencias) y entrégaselo en persona. ${s.active ? 'Sus sesiones abiertas se cierran. Si puedes, hazlo desde la caja: así ese aparato sigue siendo conocido.' : `Entra con sus iniciales, ${esc(s.initials)}. El PIN anterior ya no sirve.`}</p>`,
         field: 'pin',
         fieldLabel: 'PIN nuevo',
         confirmLabel: s.active ? 'Guardar PIN' : 'Reactivar',

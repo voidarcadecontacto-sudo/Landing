@@ -98,11 +98,12 @@ export async function actualizarStaff(db, actual, cambios, equipo = null) {
     stmts.push(db.prepare('DELETE FROM staff_devices WHERE staff_id = ? AND token_hash <> ?').bind(id, salvo));
   }
   if (cambios.hash !== undefined) {
-    // Los fallos eran contra el PIN viejo: con el nuevo se entra de una vez en los aparatos del
-    // equipo. Los de aparatos nuevos no se tocan, porque sostienen el freno global.
+    // Los fallos de esta cuenta eran contra el PIN viejo. También se borran los de aparatos nuevos:
+    // la caja deja de ser conocida si el PIN se cambia desde otro aparato, y quedaría frenada por
+    // fallos ajenos. Los de otras cuentas no se tocan: siguen sumando para el tope por red y el general.
     stmts.push(
       db
-        .prepare("DELETE FROM login_attempts WHERE kind IN ('propio', 'equipo') AND account IN (?, ?)")
+        .prepare('DELETE FROM login_attempts WHERE account IN (?, ?)')
         .bind(claveIniciales(actual.initials), claveIniciales(cambios.initials ?? actual.initials)),
     );
   }
