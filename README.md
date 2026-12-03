@@ -3,11 +3,10 @@
 Página de Void Arcade (sala de juegos y simuladores en Facatativá): <https://voidarcadecy.com>.
 Incluye el **Pase VOID**: `/pase` para los clientes y `/staff` para el equipo.
 
-> **Ojo: subir a `main` publica.** Cada `git push` o merge a `main` publica la página en la cuenta de
-> Cloudflare donde está hoy el dominio. Cloudflare publica **solo la página, no la API del Pase**:
-> allá `/pase` no puede consultar sellos y `/staff` no funciona. La API vive en AWS y
-> `voidarcadecy.com` **todavía no apunta a AWS**. Antes de un merge, lee
-> [Antes de unir a main](#antes-de-unir-a-main).
+> **Ojo: subir a `main` no publica `voidarcadecy.com`.** El dominio apunta a AWS (entorno `prod`).
+> Después de un merge, desde `main` actualizado, corre `./infra/publicar.sh prod`
+> ([guía](infra/README.md#publicar)). Cloudflare solo lleva el DNS. Su Worker `landing` sigue publicando
+> `main` en `landing.voidarcadecontacto.workers.dev`, sin la API del Pase: no es la página oficial.
 
 ## Qué hay en cada carpeta
 
@@ -189,29 +188,14 @@ verde antes de hacerlo.
 **API y panel del Pase (AWS):** se publican aparte y a mano, con [`infra/README.md`](infra/README.md).
 Ahí están también los costos, las copias de la base y cómo borrar.
 
-### Antes de unir a main
+### Publicar un cambio
 
-Sigue los pasos en orden y no pases al siguiente hasta que el anterior funcione. **Unir va de último**: si se
-une primero, `/pase/` queda publicada sin su API y dice que no está disponible.
+1. Pruebas en verde en el pull request. Para verlo antes: `./infra/publicar.sh prueba`.
+2. Une a `main`.
+3. Desde `main` actualizado: `./infra/publicar.sh prod`.
+4. Comprueba en `voidarcadecy.com`: `/pase/` abre, una consulta responde y el ranking carga.
 
-1. Pruebas en verde en el pull request.
-2. Publica la API de producción: `./infra/publicar.sh prod` ([guía](infra/README.md#publicar)).
-3. Entra a `/staff/` en la URL de CloudFront y crea el primer admin con la `SETUP_KEY`.
-4. Conecta el dominio con la API, con **una** de las dos opciones de [Dominio](#dominio-pendiente). Si lo
-   dejas en Cloudflare, la variable y el cambio de `connect-src` van antes de unir: toman efecto con el merge.
-5. Une a `main`.
-6. Comprueba en `voidarcadecy.com`: `/pase/` abre, una consulta responde y el ranking carga.
-
-**¿La página tiene que salir antes que la API?** Entonces, en el mismo pull request, cambia el botón de la
-barra: en `web/components/Nav.astro`, `boton` queda así.
-
-```ts
-boton = { texto: 'Reservar', href: ancla('reservas', ruta), variante: 'primary' },
-```
-
-Une, y cuando termines los pasos 2 a 4 vuelve a poner
-`{ texto: 'Pase VOID', href: '/pase/', variante: 'primary' }` y publica. Mientras tanto no registres
-jugadores: `/pase/` avisa que no está disponible.
+La primera vez, entra a `/staff/` y crea el primer admin con la `SETUP_KEY` de `infra/.secretos-prod`.
 
 **Datos personales.** Lo hace el dueño; los tres primeros, antes de registrar al primer jugador real:
 
@@ -224,28 +208,14 @@ jugadores: `/pase/` avisa que no está disponible.
   queden horas gratis por usar (vencen a los 7 días). Nadie lo hace por ti y la política lo promete: pon un
   recordatorio.
 
-**Ajustes de la zona en Cloudflare.** Los hace el dueño, una sola vez y sin esperar el merge. Valen
-mientras el dominio pase por Cloudflare (nube naranja); en AWS ya los hace CloudFront:
-
-- [ ] SSL/TLS → Edge Certificates → **Always Use HTTPS**: activado.
-- [ ] Rules → Redirect Rules → plantilla **Redirect from WWW to root**: código 301 y conservar la
-  consulta (*Preserve query string*).
-- [ ] Comprueba: `curl -sI http://voidarcadecy.com/` y `curl -sI https://www.voidarcadecy.com/` deben
-  responder `301` hacia `https://voidarcadecy.com/`.
-
 La página manda HSTS: quien la visitó solo entra por HTTPS durante un año. No dejes el dominio sin
 certificado.
 
-### Dominio (pendiente)
+### Dominio
 
-Mientras siga en Cloudflare hay dos opciones:
-
-- **Pasarlo a AWS.** Página, `/pase` y `/staff` quedan en un solo lugar. Pasos en
-  [`infra/README.md`](infra/README.md#dominio-pendiente).
-- **Dejarlo en Cloudflare.** Publica primero en AWS y después, en Cloudflare, agrega la variable de
-  construcción `PUBLIC_API_PASE` con la dirección de AWS. Esa dirección también va en `connect-src` de
-  la regla `/*` de `public/_headers` y de `CabecerasSitio` en `infra/web.yaml` (deben quedar iguales).
-  Así funciona `/pase`; el panel se usa en la dirección de AWS y los clics no se cuentan.
+`voidarcadecy.com` y `www` son CNAME en Cloudflare hacia CloudFront, en modo **solo DNS** (nube gris).
+CloudFront pasa a HTTPS y lleva `www` a `voidarcadecy.com`. Detalle y cómo volver atrás:
+[`infra/README.md`](infra/README.md#dominio).
 
 Si la publicación en Cloudflare falla por la versión de Node, agrega allá la variable de construcción
 `NODE_VERSION=24`.
@@ -291,4 +261,4 @@ te pone en el mapa:
 - [ ] Envía el mapa del sitio: `https://voidarcadecy.com/sitemap.xml`.
 - [ ] Con "Inspección de URLs", pide indexar el inicio y las páginas nuevas.
 - [ ] Revisa una vez al mes "Páginas" y "Rendimiento".
-- [ ] Si el dominio pasa a AWS, conserva el registro TXT y vuelve a revisar.
+- [ ] Si cambias el DNS, conserva el registro TXT y vuelve a revisar.

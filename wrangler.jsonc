@@ -1,6 +1,6 @@
 {
-  // Cloudflare solo publica la página estática (dist/) mientras el dominio siga en esa cuenta.
-  // La API del Pase VOID vive en AWS: ver infra/README.md.
+  // Copia estática en landing.voidarcadecontacto.workers.dev, sin la API del Pase.
+  // voidarcadecy.com apunta a AWS: ver infra/README.md.
   "name": "landing",
   "compatibility_date": "2026-08-22",
   "build": { "command": "npm run build" },

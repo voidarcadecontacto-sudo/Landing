@@ -202,27 +202,28 @@ aws s3api put-object --bucket $BUCKET --key pase.sqlite --body copia.sqlite \
 
 `copia.sqlite` tiene datos de clientes: no la subas a Git y bórrala al terminar.
 
-## Dominio (pendiente)
+## Dominio
 
-El DNS puede seguir en Cloudflare.
+`voidarcadecy.com` y `www` apuntan a `d2r7aivqe8lpnx.cloudfront.net` (`prod`). El DNS está en Cloudflare:
 
-1. Pide un certificado en ACM, región **us-east-1**, para `voidarcadecy.com` y
-   `www.voidarcadecy.com`, con las etiquetas de arriba. Crea en Cloudflare los registros de
-   validación que te da.
-2. Justo antes del cambio de DNS, publica con el dominio (solo hace falta una vez):
-   `DOMINIO=voidarcadecy.com CERTIFICADO_ARN=arn:... ./infra/publicar.sh prod`.
-   Desde ahí se quita el `noindex` y `www` y la URL de CloudFront redirigen a `voidarcadecy.com`.
-3. Comprueba antes de mover nada:
-   `curl -I --connect-to voidarcadecy.com:443:<xxxx>.cloudfront.net:443 https://voidarcadecy.com/`
-4. Quita el dominio del Worker en Cloudflare y crea los CNAME de `voidarcadecy.com` y `www` hacia la
-   URL de CloudFront, en modo **solo DNS** (nube gris).
+| Registro | Destino | Modo |
+|---|---|---|
+| CNAME `voidarcadecy.com` y CNAME `www` | `d2r7aivqe8lpnx.cloudfront.net` | solo DNS (nube gris) |
+| Dos CNAME `_…` | `….acm-validations.aws` | solo DNS. **No los borres**: renuevan el certificado |
 
-Para volver atrás: `DOMINIO= ./infra/publicar.sh prod` y el DNS como estaba.
+Certificado de ACM (us-east-1), creado a mano con las etiquetas de arriba y `ManagedBy=manual`:
+`arn:aws:acm:us-east-1:759348162989:certificate/26d6731c-1f0d-4820-a8c0-560a5324131a`.
 
-**Mientras el dominio siga en Cloudflare**, esa página puede usar la API de AWS si se construye con
-`PUBLIC_API_PASE=https://<xxxx>.cloudfront.net` y se agrega esa dirección a `connect-src` en
-`public/_headers` y en `CabecerasSitio` de `web.yaml` (deben quedar iguales). La API solo acepta
-consultas públicas (`/api/pase/*`) desde `voidarcadecy.com` y `www`. El panel del equipo funciona solo en la URL de CloudFront.
+El stack recuerda el dominio y el certificado: `./infra/publicar.sh prod` los conserva. Si tienes que
+ponerlos otra vez: `DOMINIO=voidarcadecy.com CERTIFICADO_ARN=arn:... ./infra/publicar.sh prod`. Con
+dominio se quita el `noindex`, y `www` y la URL de CloudFront redirigen a `voidarcadecy.com`.
+
+**Comprobar sin pasar por el DNS:**
+`curl -I --connect-to voidarcadecy.com:443:d2r7aivqe8lpnx.cloudfront.net:443 https://voidarcadecy.com/`
+
+**Volver a Cloudflare:** borra los dos CNAME del dominio, agrega `voidarcadecy.com` y `www` como
+dominios del Worker `landing` y corre `DOMINIO= ./infra/publicar.sh prod`. El Worker no tiene la API:
+`/pase` y `/staff` dejan de servir en el dominio. No borres `prod`: ahí está la base.
 
 ## Límites
 
