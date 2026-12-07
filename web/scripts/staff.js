@@ -73,6 +73,7 @@
     lastCreated: null,
     storyPlayer: null, // jugador elegido para registrar historia
     week: null, // lunes de la semana de métricas
+    soloYo: false, // admin sin nadie más activo en el equipo
     qty: 1,
   };
   const today = () => state.programa?.today || ymdStr(new Date(Date.now() - 5 * 3600 * 1000));
@@ -300,6 +301,8 @@
   $('#to-setup').addEventListener('click', () => showSetup());
   $('#to-login').addEventListener('click', () => showLogin());
 
+  /** Lo que se copia de infra/.secretos-<entorno> suele traer "SETUP_KEY=", comillas o espacios. */
+  const limpiarClave = (v) => String(v).trim().replace(/^SETUP_KEY\s*=\s*/i, '').replace(/^["']|["']$/g, '').trim();
   $('#f-setup').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = e.currentTarget;
@@ -321,12 +324,14 @@
         const r = await api('/api/staff/setup', {
           method: 'POST',
           gate: true,
-          body: { setupKey: f.setupKey.value, name: f.elements.name.value, initials: f.initials.value, pin },
+          body: { setupKey: limpiarClave(f.setupKey.value), name: f.elements.name.value, initials: f.initials.value, pin },
         });
         f.reset();
         rememberMe(r.staff);
+        // El siguiente paso es agregar al equipo: sin cuenta nadie más puede entrar.
+        history.replaceState(null, '', '#/equipo');
         await signedIn(r.staff);
-        toast(`Listo, ${r.staff.name}. Ya eres admin. Agrega al equipo en la pestaña Equipo.`);
+        toast(`Listo, ${r.staff.name}. Entras con tus iniciales ${r.staff.initials} y tu PIN. Ahora agrega a tu equipo.`, 'ok', 12000);
       } catch (err) {
         if (err.status === 409) {
           writeLocal(FLAG, 'listo');
@@ -365,6 +370,8 @@
     renderPin();
     pickInitials(b.textContent);
   });
+  iniInput.addEventListener('focus', () => iniInput.select());
+  iniInput.addEventListener('mouseup', (e) => e.preventDefault()); // que el clic no quite la selección
   iniInput.addEventListener('input', () => {
     clearError($('#login-error'));
     pickInitials(iniInput.value.toUpperCase().replace(/[^A-ZÁÉÍÓÚÑ]/g, ''));
@@ -372,7 +379,7 @@
   const pinForm = $('#f-login');
   function renderPin() {
     const n = pinInput.value.length;
-    const slots = Math.max(4, n);
+    const slots = Math.max(6, n);
     $('#pin-dots').innerHTML = Array.from({ length: slots }, (_, i) => `<span class="pin__dot${i < n ? ' is-on' : ''}"></span>`).join('');
   }
   function showLogin(msg) {
@@ -425,6 +432,7 @@
       if (!iniInput.value) iniInput.focus();
       return;
     }
+    $('#login-banner').hidden = true; // "Sesión cerrada" ya no aplica y confunde junto al error
     busy($('#pin-go'), async () => {
       try {
         const r = await api('/api/staff/login', { method: 'POST', gate: true, body: { initials: iniInput.value, pin } });
@@ -529,6 +537,24 @@
     keepAlive = setInterval(checkSession, 3 * 60 * 1000);
     route();
     loadDatos();
+    loadAvisoEquipo();
+  }
+
+  /** Admin: mientras sea el único activo, se le recuerda agregar al equipo (sin cuenta nadie entra). */
+  function renderAvisoEquipo(lista) {
+    if (lista) state.soloYo = state.me?.role === 'admin' && lista.filter((s) => s.active).length <= 1;
+    // En la página Equipo ya está el formulario: el aviso solo estorba.
+    $('#aviso-equipo').hidden = !state.soloYo || location.hash === '#/equipo';
+  }
+  async function loadAvisoEquipo() {
+    state.soloYo = false;
+    renderAvisoEquipo();
+    if (state.me?.role !== 'admin') return;
+    try {
+      renderAvisoEquipo((await api('/api/staff/equipo')).equipo || []);
+    } catch {
+      /* es solo un aviso */
+    }
   }
 
   /** Cierre automático visible: si la sesión venció, se vuelve al ingreso. */
@@ -595,6 +621,7 @@
   ];
   function route() {
     if (!state.me) return;
+    renderAvisoEquipo();
     const h = location.hash || '#/jugadores';
     for (const [re, fn] of ROUTES) {
       const m = re.exec(h);
@@ -1488,6 +1515,7 @@
   let team = [];
   function pageEquipo() {
     showPage('equipo', 'Equipo');
+    $('#eq-creado').hidden = true;
     loadTeam();
     loadDatos();
   }
@@ -1495,6 +1523,7 @@
     try {
       const r = await api('/api/staff/equipo');
       team = r.equipo || [];
+      renderAvisoEquipo(team);
       $('#t-list').innerHTML = team.map((s) => {
         const me = s.id === state.me.id;
         const repetidas = s.active && team.some((x) => x.active && x.id !== s.id && x.initials === s.initials);
@@ -1537,7 +1566,7 @@
         confirmLabel: s.active ? 'Guardar PIN' : 'Reactivar',
         onConfirm: async (pin) => {
           if (!/^\d{6,8}$/.test(pin || '')) throw new Error('El PIN debe tener entre 6 y 8 dígitos.');
-          await patchStaff(s.id, s.active ? { pin } : { active: true, pin }, s.active ? `PIN de ${s.name} actualizado.` : `${s.name} reactivado.`);
+          await patchStaff(s.id, s.active ? { pin } : { active: true, pin }, `${s.active ? `PIN de ${s.name} actualizado.` : `${s.name} reactivado.`} Entra con ${s.initials} y el PIN nuevo.`);
         },
       });
     } else if (b.dataset.act === 'initials') {
@@ -1569,6 +1598,28 @@
       });
     }
   });
+  /** Tarjeta grande con las iniciales del empleado nuevo, para mostrársela o dictársela. */
+  function mostrarCreado(staff) {
+    $('#eq-creado-name').textContent = `${staff.name} · ${staff.role === 'admin' ? 'Admin' : 'Cajero'}`;
+    $('#eq-creado-ini').textContent = staff.initials;
+    const card = $('#eq-creado');
+    card.hidden = false;
+    card.scrollIntoView({ block: 'start' });
+    card.focus({ preventScroll: true });
+  }
+  $('#eq-creado-ok').addEventListener('click', () => {
+    $('#eq-creado').hidden = true;
+  });
+  $('#t-agregar').addEventListener('click', () => {
+    fEquipo.scrollIntoView({ block: 'start' });
+    fEquipo.elements.name.focus({ preventScroll: true });
+  });
+  /** El admin elige el PIN de otra persona: verlo evita entregar uno mal escrito. */
+  function verPin(ver) {
+    $('#t-pin-ver').checked = ver;
+    fEquipo.pin.type = ver ? 'text' : 'password';
+  }
+  $('#t-pin-ver').addEventListener('change', (e) => verPin(e.currentTarget.checked));
   fEquipo.addEventListener('submit', (e) => {
     e.preventDefault();
     const box = $('#equipo-error');
@@ -1583,8 +1634,10 @@
       try {
         const r = await api('/api/staff/equipo', { method: 'POST', body });
         fEquipo.reset();
+        verPin(false);
         toast(`${r.staff.name} (${r.staff.initials}) creado como ${r.staff.role}.`);
         await loadTeam();
+        mostrarCreado(r.staff);
       } catch (err) {
         showError(err, box);
       }

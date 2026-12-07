@@ -219,7 +219,7 @@ async function postSetup(ctx) {
     throw new HttpError(403, 'Falta configurar la clave SETUP_KEY en el servidor.');
   }
   if (typeof body.setupKey !== 'string' || !igualesSeguro(body.setupKey, ctx.env.SETUP_KEY)) {
-    throw new HttpError(403, 'La clave de configuración no es correcta.');
+    throw new HttpError(403, 'La clave de instalación no es correcta. Cópiala completa, sin espacios ni comillas.');
   }
   const datos = validarEmpleado(body, { role: 'admin' });
   const { hash, salt } = await hashPin(datos.pin);
@@ -249,7 +249,9 @@ async function postLogin(ctx) {
   // salvo que el PIN sea correcto.
   const intento = await reservarIntento(ctx.db, { ...aparato, cuenta, ip: ipDe(ctx.request) });
   const empleado = await staffConPin(await db.staffConIniciales(ctx.db, cuenta), pin);
-  if (!empleado) throw new HttpError(401, 'Las iniciales o el PIN no son correctos.');
+  if (!empleado) {
+    throw new HttpError(401, 'Las iniciales o el PIN no son correctos. Usa las iniciales que te asignó el admin. Si aún no tienes cuenta, pídele que te agregue en Equipo.');
+  }
   await liberarIntento(ctx.db, intento);
   return json({ staff: db.vistaStaff(empleado) }, 200, await abrirSesion(ctx, empleado.id, aparato.equipo));
 }
