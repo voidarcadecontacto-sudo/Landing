@@ -248,6 +248,10 @@ Visitas por página y por sección, en <https://analytics.google.com>. El ID va 
 `prueba`, abre la página con `?ga_debug=1` (vale para esa pestaña; `?ga_debug=0` lo quita) y mira
 GA4 → Administrar → DebugView. Todo está en `web/scripts/analitica.js`.
 
+La propiedad es **Void Arcade - voidarcadecy.com** (flujo web `voidarcadecy.com`, ID `G-4HPWH3R8CC`,
+hora de Colombia, pesos). En su medición mejorada están apagados los cambios de página por historial (el
+panel usa `#/jugador/…`) y las búsquedas en el sitio (`/pase/?q=` es un teléfono o un @): no los prendas.
+
 | Evento | Parámetros | Cuándo |
 |---|---|---|
 | `page_view` | | Cada página. La dirección va sin `?q=` ni `#/…`, y el panel sin el nombre del jugador |
