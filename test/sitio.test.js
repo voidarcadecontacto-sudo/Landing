@@ -8,7 +8,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { describe, test } from 'node:test';
 import { gzipSync } from 'node:zlib';
+import analitica from '../config/analitica.json' with { type: 'json' };
 import temporada from '../config/temporada.json' with { type: 'json' };
+import { CSP } from '../infra/cloudfront.mjs';
 
 const DIST = resolve(import.meta.dirname, '..', process.env.DIST || 'dist');
 const SITIO = 'https://voidarcadecy.com';
@@ -19,6 +21,14 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 const MAX_PORTADA = 40 * KB; // HTML + CSS + JS de la portada, comprimidos
 const MAX_VIDEO = 400 * KB;
 const MAX_IMAGEN = 150 * KB; // incluye og.jpg y los iconos
+
+// Google Analytics 4: el ID (vacío = no carga) y lo mínimo que su CSP debe dejar pasar.
+const GA4 = analitica.ga4.trim();
+const ORIGENES_GA = {
+  'script-src': ['https://www.googletagmanager.com'],
+  'connect-src': ['https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://www.googletagmanager.com'],
+  'img-src': ['https://*.google-analytics.com', 'https://www.googletagmanager.com'],
+};
 
 const hay = existsSync(join(DIST, 'index.html'));
 const archivos = hay
@@ -87,6 +97,18 @@ function problema(enlace, desde = '/') {
   if (!u.hash || u.hash.startsWith('#/') || !archivo.endsWith('.html')) return null;
   const id = decodeURIComponent(u.hash.slice(1));
   return paginas.find((p) => p.archivo === archivo).ids.includes(id) ? null : `la página no tiene id="${id}"`;
+}
+
+/** Los .js que carga una página: sus <script>, sus modulepreload y lo que estos importan. */
+function jsDe(p) {
+  const carga = new Set();
+  for (const l of p.de('link')) if (l.rel === 'modulepreload') carga.add(l.href.slice(1));
+  for (const s of p.scripts) if (s.a.src) carga.add(s.a.src.slice(1));
+  // El Set crece mientras se recorre.
+  for (const f of carga) {
+    for (const [, u] of leer(f).matchAll(/(?:from|import)\s*\(?["'](\.[^"']+)["']/g)) carga.add(new URL(u, `${SITIO}/${f}`).pathname.slice(1));
+  }
+  return carga;
 }
 
 /** Falla una sola vez con la lista completa, para arreglar todo de una. */
@@ -171,6 +193,27 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
       }
       return f;
     });
+  });
+
+  test('Google Analytics: todas las páginas lo cargan con el ID de config/analitica.json', (t) => {
+    assert.match(GA4, /^(G-[A-Z0-9]+)?$/, 'config/analitica.json: "ga4" va vacío o como G-XXXXXXXXXX');
+    porPagina(paginas, (p) => {
+      const f = [];
+      if (![...jsDe(p)].some((js) => leer(js).includes('googletagmanager.com/gtag/js'))) f.push('no carga scripts/analitica.js');
+      const meta = p.meta('ga4');
+      if (meta !== (GA4 || undefined)) f.push(`<meta name="ga4"> dice "${meta ?? 'nada'}" y config/analitica.json "${GA4}"`);
+      return f;
+    });
+    // Lo que dice /privacidad/ depende de si Google Analytics está activo.
+    const privacidad = paginas.find((p) => p.ruta === '/privacidad/');
+    if (GA4) {
+      assert.match(privacidad.texto, /Google Analytics/, '/privacidad/ debe contar que se usa Google Analytics');
+      assert.ok(privacidad.de('a').some((a) => a.href?.startsWith('https://tools.google.com/dlpage/gaoptout')), '/privacidad/: falta cómo bloquearlo');
+      assert.doesNotMatch(privacidad.texto, /Sin cookies para ti/);
+    } else {
+      t.diagnostic('config/analitica.json sin ID: Google Analytics no carga en ninguna página');
+      assert.doesNotMatch(privacidad.texto, /Google Analytics/);
+    }
   });
 
   test('nada en línea: la CSP lo bloquearía', () => {
@@ -337,14 +380,8 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
 
   test(`peso: portada hasta ${kb(MAX_PORTADA)}, videos hasta ${kb(MAX_VIDEO)}, imágenes hasta ${kb(MAX_IMAGEN)}`, (t) => {
     const portada = paginas.find((p) => p.ruta === '/');
-    const carga = new Set(['index.html']);
-    for (const l of portada.de('link')) if (['stylesheet', 'modulepreload'].includes(l.rel)) carga.add(l.href.slice(1));
-    for (const s of portada.scripts) if (s.a.src) carga.add(s.a.src.slice(1));
-    // Módulos que importa otro módulo (el Set crece mientras se recorre).
-    for (const f of carga) {
-      if (!f.endsWith('.js')) continue;
-      for (const [, u] of leer(f).matchAll(/(?:from|import)\s*\(?["'](\.[^"']+)["']/g)) carga.add(new URL(u, `${SITIO}/${f}`).pathname.slice(1));
-    }
+    const carga = new Set(['index.html', ...jsDe(portada)]);
+    for (const l of portada.de('link')) if (l.rel === 'stylesheet') carga.add(l.href.slice(1));
     const total = [...carga].reduce((n, f) => n + gzipSync(readFileSync(join(DIST, f))).length, 0);
     t.diagnostic(`portada: ${kb(total)} comprimidos en ${carga.size} archivos`);
 
@@ -352,6 +389,23 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
     for (const f of archivos) {
       const max = /\.(mp4|webm|mov)$/i.test(f) ? MAX_VIDEO : /\.(webp|avif|png|jpe?g|gif|svg|ico)$/i.test(f) ? MAX_IMAGEN : Infinity;
       if (peso(f) > max) fallas.push(`${f}: ${kb(peso(f))}`);
+    }
+    sinFallas(fallas);
+  });
+});
+
+// No depende de la construcción: lee infra/web.yaml (CloudFront) y public/_headers (Cloudflare).
+describe('CSP', () => {
+  test('la del sitio y la del panel dejan pasar Google Analytics, y nada en línea', () => {
+    const headers = readFileSync(join(import.meta.dirname, '..', 'public', '_headers'), 'utf8');
+    const fallas = [];
+    for (const cual of ['sitio', 'staff']) {
+      const directivas = Object.fromEntries(CSP[cual].split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
+      for (const [k, origenes] of Object.entries(ORIGENES_GA)) {
+        for (const o of origenes) if (!directivas[k]?.includes(o)) fallas.push(`${cual}: falta ${o} en ${k}`);
+      }
+      if (/'unsafe-(inline|eval)'/.test(CSP[cual])) fallas.push(`${cual}: no use 'unsafe-inline' ni 'unsafe-eval'`);
+      if (!headers.includes(`  Content-Security-Policy: ${CSP[cual]}\n`)) fallas.push(`${cual}: public/_headers no tiene la misma CSP de infra/web.yaml`);
     }
     sinFallas(fallas);
   });

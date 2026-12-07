@@ -10,6 +10,8 @@
    La dirección de la API y las fechas de la temporada llegan en los data-* de
    #consulta (salen de web/data/negocio.ts y config/temporada.json).
    Sin dependencias. El contrato de la API está en docs/pase-void.md.
+   Google Analytics (scripts/analitica.js) solo recibe si la consulta salió bien,
+   no encontró al jugador o falló: nunca lo que se escribió ni el código.
    ========================================================================== */
 (function () {
   'use strict';
@@ -236,6 +238,10 @@
       ocupado(false);
 
       var caido = servicioCaido(r);
+      var noExiste = !caido && (r.status === 404 || r.status === 400);
+      if (window.voidAnalitica) {
+        window.voidAnalitica.medir('consulta_pase', { resultado: r.ok && !caido ? 'ok' : noExiste ? 'no_encontrado' : 'error', origen: origen });
+      }
       if (r.ok && !caido) {
         estado.actual = r.data;
         memoria.guardar(r.data.code);
@@ -251,7 +257,6 @@
 
       // Solo se olvida lo guardado si la API contestó que ESE jugador no existe: un enlace ajeno
       // dañado no borra el código propio.
-      var noExiste = !caido && (r.status === 404 || r.status === 400);
       if (noExiste && memoria.leer() === q.toUpperCase()) memoria.borrar();
       // La URL nunca debe apuntar a un pase distinto del que se buscó. Si falló el servicio o la
       // red, el código se deja para poder recargar (un teléfono o un @ nunca quedan en la URL).
