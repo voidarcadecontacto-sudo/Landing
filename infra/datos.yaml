@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Void Arcade (datos) - base del Pase VOID, grupo de recursos y alerta de gasto. NO BORRAR.
+Description: Void Arcade (datos) - tabla del Pase VOID, grupo de recursos y alerta de gasto. NO BORRAR.
 
 # Se publica con infra/publicar.sh. Vive aparte de web.yaml para que borrar la
 # pagina nunca toque los datos. Textos sin tildes: la CLI los lee en ASCII.
@@ -12,9 +12,36 @@ Conditions:
   ConPresupuesto: !Not [!Equals [!Ref CorreoPresupuesto, '']]
 
 Resources:
-  # Un archivo SQLite (pase.sqlite). Cada escritura deja la version anterior 30 dias.
-  # RetainExceptOnCreate: el bucket se conserva siempre, menos si falla su creacion (queda
-  # vacio y haria fallar el siguiente intento).
+  # La base del Pase VOID: una sola tabla DynamoDB (api/db.js explica las claves).
+  # Pago por uso, sin cuota fija: con el trafico del local son centavos al mes.
+  # PITR: se puede volver a cualquier segundo de los ultimos 35 dias (docs/pase-void.md).
+  # RetainExceptOnCreate + DeletionProtection: ni borrar el stack ni un clic borran la tabla.
+  Tabla:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub 'void-arcade-${Entorno}-pase'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true, RecoveryPeriodInDays: 35 }
+      DeletionProtectionEnabled: true
+      # Sesiones, aparatos recordados e intentos de PIN se borran solos al vencer.
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+      SSESpecification: { SSEEnabled: false } # cifrada igual, con la llave de AWS (sin costo)
+      Tags:
+        - { Key: Project, Value: void-arcade }
+        - { Key: Environment, Value: !Ref Entorno }
+        - { Key: Component, Value: datos }
+        - { Key: ManagedBy, Value: cloudformation }
+
+  # La base anterior (un archivo SQLite, pase.sqlite). Ya no se usa: queda solo como copia
+  # de lo que habia antes de pasar a DynamoDB. Se conserva aunque se borre del stack.
   Base:
     Type: AWS::S3::Bucket
     DeletionPolicy: RetainExceptOnCreate
@@ -100,4 +127,5 @@ Resources:
         - { Key: ManagedBy, Value: cloudformation }
 
 Outputs:
-  BaseBucket: { Value: !Ref Base }
+  TablaPase: { Value: !Ref Tabla }
+  BaseBucket: { Value: !Ref Base, Description: 'Base anterior (SQLite), solo como copia' }

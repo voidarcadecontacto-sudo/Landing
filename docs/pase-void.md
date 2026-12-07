@@ -21,13 +21,14 @@ Fuente de las reglas: documento "Propuesta VOID ARCADE: Historia de Instagram + 
 - **Página:** HTML estático que construye Astro desde `web/`. `/pase` y `/staff` son JavaScript plano
   (`web/scripts/pase.js` y `staff.js`).
 - **API:** `api/` en JavaScript plano, sin dependencias. Recibe una `Request` y devuelve una
-  `Response`: `worker.js` (rutas), `reglas.js` (reglas puras), `db.js` (SQL), `auth.js` (PIN, sesiones y
-  límites), `http.js` (errores y JSON).
+  `Response`: `worker.js` (rutas), `reglas.js` (reglas puras), `db.js` (datos), `mesa.js` (la tabla y los
+  reintentos), `auth.js` (PIN, sesiones y límites), `http.js` (errores y JSON).
 - **Dónde corre:** CloudFront → API Gateway → una Lambda (`infra/lambda.mjs`).
-- **Base:** un archivo SQLite en un bucket privado de S3 (`infra/base.mjs`), con 30 días de versiones.
-  Cada escritura se sube solo si nadie cambió el archivo antes (`If-Match`).
+- **Base:** una tabla de DynamoDB por entorno, `void-arcade-<entorno>-pase` (`infra/datos.yaml`,
+  `infra/dynamo.mjs`), con pago por uso y PITR de 35 días. Cada escritura es todo o nada y lleva
+  condiciones ([concurrencia](#concurrencia)). La base anterior (SQLite en S3) ya no se usa.
 - **Local:** `npm run preview` (`infra/local.mjs`) sirve `dist/` y la API con varias "Lambdas" simuladas
-  y las mismas reglas de escritura.
+  sobre una tabla en memoria con las mismas reglas de escritura (`MesaMemoria`, en `api/mesa.js`).
 - Zona horaria del negocio: **America/Bogota (UTC−5, sin horario de verano)**. Toda
   "fecha de visita" es la fecha en Bogotá (`YYYY-MM-DD`).
 - Temporada: `config/temporada.json` (inclusive), única fuente para la página y la API. La Lambda la
@@ -81,56 +82,66 @@ Fuente de las reglas: documento "Propuesta VOID ARCADE: Historia de Instagram + 
    bono/tarjeta (`V-0012`), y la historia se asocia a ese jugador.
 8. En caja se pregunta si es su primera visita (casilla `first_visit`) → métrica de clientes nuevos.
 
-## Modelo de datos (SQLite): `migrations/`
+## Modelo de datos (DynamoDB)
 
-`infra/base.mjs` aplica solo las migraciones que falten, al abrir la base. Una migración publicada no
-se edita: se agrega otra.
+Una sola tabla con dos claves de texto: `pk` (partición) y `sk` (orden dentro de la partición). La API
+la usa por la interfaz de `api/mesa.js`: en AWS es `infra/dynamo.mjs`; en local y en las pruebas,
+`MesaMemoria`. Las claves salen de `K`, al principio de `api/db.js`. No hay migraciones: si se agrega un
+campo, el código debe aceptar los elementos que no lo tienen (como `sec ?? 0`).
 
-```
-staff(id INTEGER PK, name TEXT NOT NULL, initials TEXT NOT NULL, role TEXT CHECK(role IN ('admin','cajero')),
-      pin_hash TEXT NOT NULL, pin_salt TEXT NOT NULL, active INTEGER DEFAULT 1, created_at TEXT)
-sessions(token_hash TEXT PK, staff_id INTEGER, expires_at TEXT)
-login_attempts(ip TEXT, at TEXT,                       -- intentos de ingreso fallidos
-      kind TEXT DEFAULT 'nuevo', device TEXT, account TEXT) -- 0003: clase de aparato, aparato e iniciales
-staff_devices(token_hash TEXT, staff_id INTEGER, last_at TEXT, PK(token_hash, staff_id)) -- 0003
-players(id INTEGER PK, code TEXT UNIQUE,              -- 'V-0001' secuencial: número de tarjeta/bono
-        name TEXT NOT NULL, phone TEXT UNIQUE,        -- normalizado '57' + 10 dígitos
-        ig TEXT UNIQUE,                               -- minúsculas, sin @; NULL si menor
-        is_minor INTEGER DEFAULT 0, created_at TEXT, created_by INTEGER,
-        consent_at TEXT, consent_by INTEGER,          -- 0003: autorización de datos (NULL = falta)
-        deleted_at TEXT, deleted_by INTEGER)          -- 0003: datos personales borrados
-cards(id INTEGER PK, player_id INTEGER, seq INTEGER,  -- tarjeta n.º 1, 2, 3 del jugador
-      issued_at TEXT, expires_at TEXT, completed_at TEXT, issued_by INTEGER)
-stamps(id INTEGER PK, card_id INTEGER, player_id INTEGER, kind TEXT CHECK(kind IN ('horas','comida')),
-       visit_date TEXT, staff_id INTEGER, created_at TEXT, voided_at TEXT, void_reason TEXT, voided_by INTEGER)
-redemptions(id INTEGER PK, card_id INTEGER, player_id INTEGER, tier INTEGER CHECK(tier IN (3,5)),
-            visit_date TEXT, staff_id INTEGER, created_at TEXT, UNIQUE(card_id, tier))
-stories(id INTEGER PK, player_id INTEGER, ig TEXT, week_start TEXT, visit_date TEXT, station TEXT,
-        with_drink INTEGER, first_visit INTEGER, expires_on TEXT, used_at TEXT, used_by INTEGER,
-        staff_id INTEGER, created_at TEXT,
-        station_key TEXT)                             -- 0002: clave canónica de la estación
-rate_hits(bucket TEXT, at TEXT)                       -- 0002: límite de consultas; vive en memoria, no en S3
-```
-`migrations/0002_concurrencia.sql` agrega `stories.station_key`, el índice único
-`stories(COALESCE(ig, 'p' || player_id), week_start)` (respaldo de "1 historia por semana") y `rate_hits`.
-Estado de tarjeta derivado: `completada` si `completed_at`, `vencida` si hoy > `expires_at`, si no `activa`.
-Índices en `players(phone)`, `players(ig)`, `stamps(player_id, visit_date)`, `stories(ig, week_start)`.
+| `pk` | `sk` | Qué guarda |
+|---|---|---|
+| `STAFF` | `000001` (id) | Empleado: `name`, `initials`, `role` (`admin`/`cajero`), `pin_hash`, `pin_salt`, `active` (1/0), `created_at`, `ver` |
+| `JUGADORES` | `00000012` (id) | Jugador: `code` (`V-0012`), `name`, `phone` (`57` + 10 dígitos), `ig` (minúsculas, sin @; `null` si es menor), `is_minor`, `created_at/by`, `consent_at/by`, `deleted_at/by`. Además `ver`, `sec` (último consecutivo de sellos y canjes), `visitas` y `tarjetas_completas` |
+| `J#12` | `T#0001` | Tarjeta n.º 1 del jugador 12: `issued_at`, `expires_at`, `completed_at`, `issued_by`. Id = jugador × 10.000 + n.º |
+| `J#12` | `S#000001` | Sello: `card_id`, `kind` (`horas`/`comida`), `visit_date`, `staff_id`, `created_at`, `voided_at`, `void_reason`, `voided_by`. Id = jugador × 1.000.000 + `sec` |
+| `J#12` | `C#000002` | Canje: `card_id`, `tier` (3 o 5), `visit_date`, `staff_id`, `created_at`. Mismo consecutivo que los sellos |
+| `HISTORIAS` | `00000003` (id) | Historia: `player_id`, `ig`, `week_start`, `visit_date`, `station`, `station_key`, `with_drink`, `first_visit`, `expires_on`, `used_at/by`, `staff_id`, `created_at`, `ver` |
+| `ESTACION` | `PS51` (`station_key`) | `ultimo`: hora del último premio de historia en esa estación, y `ver` |
+| `UNICO` | `tel#…`, `ig#…` | Guarda: ese teléfono o ese @ ya es del jugador `id` |
+| `UNICO` | `semana#<lunes>#ig#…`, `semana#<lunes>#p#<id>` | Guarda: esa cuenta o ese jugador ya tuvo historia esa semana (`id` de la historia) |
+| `CONTADOR` | `staff`, `jugador`, `historia`, `intentos` | Último consecutivo `n` y `ver`. `V-0012` sale de `jugador`. `staff` también ordena los cambios del equipo; `intentos` solo ordena las reservas de ingreso |
+| `SESION` | SHA-256 del token | `staff_id`, `expires_at`, `ttl` (12 horas) |
+| `APARATO` | `<SHA-256 de void_equipo>#<empleado>` | `token_hash`, `staff_id`, `last_at`, `ttl` (180 días) |
+| `INTENTO` | `<fecha>#<azar>` | Intento de ingreso: `kind` (`propio`/`equipo`/`nuevo`), `ip`, `device`, `account` (iniciales), `at`, `ttl` (1 día) |
+
+- `visitas` es el resumen para el ranking: `{ 'YYYY-MM-DD': [sellos vigentes, hora del último] }`. Así el
+  ranking lee solo `JUGADORES` y sigue filtrando por las fechas de la temporada.
+- Sesiones, aparatos e intentos se borran solos al vencer (`ttl`). DynamoDB puede tardar en borrarlos:
+  por eso la API igual compara las fechas.
+- Estado de tarjeta derivado: `completada` si `completed_at`, `vencida` si hoy > `expires_at`, si no `activa`.
+- El límite de consultas públicas no va en la tabla: vive en la memoria de cada Lambda.
 
 ### Concurrencia
 Dos cajas pueden registrar al mismo jugador a la vez (o un reintento de red repite la
-petición). Por eso las reglas no solo se validan en JavaScript: **la escritura misma las exige**
-con un `INSERT ... SELECT ... WHERE <reglas>` que SQLite ejecuta de forma atómica, y el servidor
-revisa cuántas filas entraron (`meta.changes`). Si no entró nada, vuelve a evaluar con datos
-frescos y responde 409 con el motivo.
+petición). Por eso las reglas no solo se validan en JavaScript: **la escritura misma las exige**.
+Cada cambio lee lo último guardado (lecturas consistentes), valida la regla y escribe todo junto en una
+transacción, todo o nada, con condiciones:
+
+- **`ver`.** El jugador tiene un número `ver` que sube con cada cambio suyo: sellos, anulaciones, canjes,
+  tarjetas e historias. La escritura exige que `ver` siga igual al que se leyó. El jugador se lee
+  primero y su partición después: si alguien escribe entre las dos lecturas, el `ver` ya es viejo y la
+  escritura falla. Las historias, las estaciones y los contadores también llevan `ver`. Todo cambio del
+  equipo sube el de `CONTADOR/staff` y toda reserva de ingreso, el de `CONTADOR/intentos`.
+- **Guardas en `UNICO`.** Lo que no se puede repetir tiene su propio elemento, que solo se crea si no
+  existe: teléfono, Instagram e historia de la semana (por cuenta y por jugador).
+
+Si falla una condición de `ver`, `conReintentos` (`api/mesa.js`) repite todo con los datos nuevos, hasta
+10 veces con una pausa al azar; si sigue fallando, responde 503. Si falla una guarda, no se repite: el dato
+ya existe y responde 409 con el motivo.
 - Sellos: tarjeta activa, `sellos de hoy + count <= 2`, `total + count <= 5`, `horas + count <= 3`.
 - Tarjeta nueva: solo si el jugador no tiene una activa.
 - Canjes: tarjeta activa, premio no canjeado, ≥3/≥5 sellos (≥2 de comida para el de 5) y sin
-  historia ese día. El cierre de la tarjeta y la tarjeta nueva dependen de que el canje exista.
-- Historias: sin historia de la cuenta esa semana, sin canje del jugador ese día y, salvo `force`,
-  sin premio en esa `station_key` en las últimas 4 horas.
+  historia ese día. El cierre de la tarjeta y la tarjeta nueva van en la misma escritura que el canje.
+- Historias: sin historia de la cuenta esa semana (guarda), sin canje del jugador ese día (su `ver`) y,
+  salvo `force`, sin premio en esa `station_key` en las últimas 4 horas (el `ver` de la estación).
 
-Además, la base se sube a S3 solo si nadie la cambió mientras tanto (`If-Match`). Si otra Lambda
-escribió primero, la petición se repite completa con los datos nuevos (`infra/base.mjs`).
+Para probarlo con varias Lambdas a la vez, en dos terminales (`INSTANCIAS=1` es lo de `npm run test:api`):
+
+```bash
+INSTANCIAS=6 PORT=8790 DEV_NOW=2026-12-01 SETUP_KEY=clave-smoke node infra/local.mjs
+LIMITE_POR_INSTANCIA=1 node test/smoke.mjs http://127.0.0.1:8790
+```
 
 ## Seguridad
 
@@ -155,7 +166,7 @@ escribió primero, la petición se repite completa con los datos nuevos (`infra/
   | Nuevo | todos los aparatos nuevos | 30 en 15 min |
 
   Así, un cliente en el mismo wifi, aunque sepa las iniciales, no deja a la caja sin ingreso. Cada
-  intento se **reserva antes** de calcular el PBKDF2 con un INSERT condicionado (atómico). Un ingreso
+  intento se **reserva antes** de calcular el PBKDF2 con una escritura condicionada (atómica). Un ingreso
   correcto libera **solo su propio intento**: nadie puede alternar su PIN con intentos sobre otra cuenta.
   Desactivar a alguien olvida sus aparatos. Cambiarle el PIN también, salvo el aparato desde donde se cambia.
   Un **PIN nuevo** borra además todos los fallos de esa cuenta, también los de aparatos nuevos. Los de otras
@@ -170,7 +181,8 @@ escribió primero, la petición se repite completa con los datos nuevos (`infra/
   Si el único admin se queda por fuera, mira [qué hacer](#el-único-admin-no-puede-entrar).
 - **Setup sin límite de intentos**, a propósito: `SETUP_KEY` tiene 96 bits aleatorios y no se adivina
   probando. Con un límite, cualquiera podría impedir que el dueño cree su cuenta.
-- **Iniciales únicas** entre el equipo activo. No hay índice único en la base: si una base vieja trae dos
+- **Iniciales únicas** entre el equipo activo. No tienen guarda en `UNICO`: se revisan sobre la lista del
+  equipo, con el `ver` de `CONTADOR/staff`. Si una base vieja trae dos
   personas con las mismas, cada una sigue entrando con su PIN, el panel avisa "Iniciales repetidas" y hay
   que corregirlas antes de cambiarles el PIN.
 - **Reactivar** a alguien exige un PIN nuevo, distinto del que tenía. Los demás cambios de PIN no se comparan.
@@ -180,7 +192,8 @@ escribió primero, la petición se repite completa con los datos nuevos (`infra/
   Path=/`, 12 horas. En BD solo se guarda su SHA-256.
 - Toda escritura del staff exige sesión válida y cabecera `Content-Type: application/json`
   (bloquea formularios cruzados). Rutas de admin exigen `role='admin'`.
-- Consultas SQL siempre con parámetros (`.bind()`), nunca concatenadas.
+- Sin SQL. Los valores van siempre aparte de las expresiones de DynamoDB (`Key`, `Item`,
+  `ExpressionAttributeValues`), nunca dentro del texto.
 - La consulta pública nunca devuelve teléfono, Instagram completo ni fechas de sellos, visitas o
   historias: los códigos son consecutivos y cualquiera puede probarlos. Sí muestra el vencimiento de la
   tarjeta, porque el jugador lo necesita (de ahí se puede deducir cuándo se la entregaron). Tiene un límite de
@@ -201,49 +214,47 @@ Lo mejor es que no pase: ten **dos admins** y que cada uno haya entrado en la ca
    admin el que entra, que te ponga un PIN nuevo.
 2. **Si no hay ninguno, espera:** 15 minutos, o hasta 24 horas si a tu cuenta le hicieron 50 intentos en el
    día. Si el ataque sigue, se puede volver a llenar.
-3. **Si no puedes esperar u olvidaste el PIN**, el dueño lo arregla en la base, desde este repo, con permisos
-   de AWS y sin nadie usando el panel. La `SETUP_KEY` no sirve: solo crea el primer empleado.
+3. **Si no puedes esperar u olvidaste el PIN**, el dueño lo arregla en la tabla, desde este repo (con
+   `npm ci` hecho), con permisos de AWS y sin nadie usando el panel. La `SETUP_KEY` no sirve: solo crea
+   el primer empleado.
 
-Descarga la base en una carpeta temporal, fuera del repo porque tiene datos de clientes, y quita los frenos
-de ingreso:
-
-```bash
-BUCKET=void-arcade-prod-base-<cuenta>
-export COPIA="$(mktemp -d)/copia.sqlite"
-ETAG=$(aws s3api get-object --bucket $BUCKET --key pase.sqlite "$COPIA" --query ETag --output text)
-sqlite3 "$COPIA" 'DELETE FROM login_attempts'
-```
-
-Solo si olvidaste el PIN: pega esta línea sola, escribe el PIN nuevo (no se ve) y Enter.
+El comando de abajo quita los frenos de ingreso (borra los intentos guardados) y, si le das un PIN, se lo
+pone a tu cuenta. Solo si olvidaste el PIN: pega esta línea sola, escribe el PIN nuevo (no se ve) y Enter.
 
 ```bash
 read -rs PIN
 ```
 
-Cambia `AB` por tus iniciales. Debe decir `Cuentas cambiadas (debe ser 1): 1`; si no, no sigas.
+Cambia `AB` por tus iniciales. Si diste PIN, debe decir `PIN cambiado: AB`; si sale un error, no sigas. Si
+dice `Conflicto al escribir`, alguien usó el panel mientras tanto: repítelo.
 
 ```bash
-export PIN INICIALES=AB
+export PIN TABLA=void-arcade-prod-pase INICIALES=AB
 node --input-type=module -e "
-  import { DatabaseSync } from 'node:sqlite';
+  import { crearMesaDynamo } from './infra/dynamo.mjs';
+  import { escribirEnTandas } from './api/mesa.js';
   import { hashPin } from './api/auth.js';
-  import { pinNuevoValido } from './api/reglas.js';
-  const { COPIA, PIN, INICIALES } = process.env;
-  if (pinNuevoValido(PIN) === false) throw new Error('PIN: 6 a 8 dígitos, sin fechas ni secuencias');
-  const { hash, salt } = await hashPin(PIN);
-  const r = new DatabaseSync(COPIA)
-    .prepare(\"UPDATE staff SET pin_hash = ?, pin_salt = ? WHERE initials = ? AND role = 'admin' AND active = 1\")
-    .run(hash, salt, INICIALES);
-  console.log('Cuentas cambiadas (debe ser 1):', r.changes);"
+  import { claveIniciales, pinNuevoValido } from './api/reglas.js';
+  const { TABLA, PIN, INICIALES } = process.env;
+  const mesa = crearMesaDynamo(TABLA);
+  if (PIN) {
+    if (pinNuevoValido(PIN) === false) throw new Error('PIN: 6 a 8 dígitos, sin fechas ni secuencias');
+    // Como api/db.js: el contador del equipo primero, y los dos suben su ver.
+    const cont = await mesa.leer('CONTADOR', 'staff');
+    const [s, ...otros] = (await mesa.consultar('STAFF'))
+      .filter((x) => x.active && x.role === 'admin' && claveIniciales(x.initials) === claveIniciales(INICIALES));
+    if (s === undefined || otros.length > 0) throw new Error('Debe haber 1 admin activo con esas iniciales');
+    const { hash, salt } = await hashPin(PIN);
+    await mesa.escribir([
+      { poner: { ...cont, ver: cont.ver + 1 }, si: { ver: cont.ver } },
+      { poner: { ...s, pin_hash: hash, pin_salt: salt, ver: s.ver + 1 }, si: { ver: s.ver } },
+    ]);
+    console.log('PIN cambiado:', s.initials);
+  }
+  const intentos = await mesa.consultar('INTENTO');
+  await escribirEnTandas(mesa, intentos.map((x) => ({ borrar: { pk: x.pk, sk: x.sk } })));
+  console.log('Intentos borrados:', intentos.length);"
 unset PIN
-```
-
-Súbela. Si falla con 412, alguien usó el panel mientras tanto: repite desde el principio.
-
-```bash
-aws s3api put-object --bucket $BUCKET --key pase.sqlite --body "$COPIA" \
-  --content-type application/vnd.sqlite3 --if-match "$ETAG"
-rm "$COPIA"
 ```
 
 Entra enseguida: ese aparato queda como conocido.
@@ -270,17 +281,20 @@ guarda, cambian las dos, y también el resumen impreso de `/privacidad/aviso/`.
 - **Al terminar la temporada** el panel avisa al admin. En Equipo → "Datos de los clientes" se borran los
   datos de todos, escribiendo `BORRAR TODO`. También se borra la IP de los
   ingresos fallidos. **No es automático**: primero se cierran premios y métricas.
-- Después de borrar, la base se compacta (`VACUUM`) para que el texto no quede en espacios libres del archivo.
-- **Copias.** El bucket guarda las versiones anteriores de la base **30 días**. Lo borrado sigue en esas
-  copias hasta que vencen. Si se restaura una copia vieja, hay que repetir los borrados hechos después de ella.
+- Al borrar también se quitan las guardas de `UNICO` que llevan el teléfono o el @ en su clave.
+- **Copias.** Con PITR la tabla guarda cómo estaba en cada momento de los últimos **35 días**. Lo borrado
+  sigue en esa ventana hasta que pasan 35 días. Si se restaura una copia, hay que repetir los borrados hechos
+  después de ella.
+- **Base anterior.** El bucket `void-arcade-<entorno>-base-<cuenta>` guarda `pase.sqlite` como quedó antes de
+  pasar a DynamoDB, con los datos de ese momento. No se borra solo: los borrados del panel no lo tocan.
 - **Riesgo aceptado.** Al borrar a alguien también se olvida que ya tuvo su historia de la semana. Si se registra
   otra vez, puede cobrar otra hora gratis esa misma semana. Evitarlo exigiría guardar su @ después de
   borrarlo. Como solo borra un admin, se acepta.
 
 ### Repetir los borrados tras restaurar una copia
 
-Cada borrado que queda guardado escribe una línea en el registro de la Lambda, sin datos personales (`empleado`
-es su id):
+Cada borrado que queda guardado escribe una línea en el registro de la Lambda (`infra/lambda.mjs`), sin
+datos personales (`empleado` es su id):
 
 ```
 {"evento":"borrado","tipo":"jugador","codigo":"V-0012","fecha":"…","empleado":1}
@@ -288,7 +302,7 @@ es su id):
 {"evento":"borrado","tipo":"temporada","fecha":"…","empleado":1}
 ```
 
-1. **Antes de restaurar**, saca la lista. Del registro: CloudWatch → Logs Insights →
+1. **Antes de copiar**, saca la lista. Del registro: CloudWatch → Logs Insights →
    `/aws/lambda/void-arcade-prod-api`, desde la fecha de la copia hasta hoy:
 
    ```
@@ -297,32 +311,48 @@ es su id):
    | sort @timestamp asc
    ```
 
-   Y siempre, también de la base que vas a reemplazar (descárgala igual que la copia, sin `--version-id` y
-   con otro nombre). Al borrar a un jugador se borran sus historias, pero el registro no las nombra una por una:
-
-   ```sql
-   SELECT id FROM stories WHERE station = 'Borrada' AND player_id IS NULL;
-   ```
-
-   ¿Ya restauraste? La base que reemplazaste queda como versión anterior otros 30 días.
-2. Descarga la copia como dice [`infra/README.md`](../infra/README.md#volver-a-una-copia-anterior-de-la-base) y,
-   **antes de subirla**, borra en ella las historias: cambia `34` por los ids de las dos listas, separados por
-   comas.
+   Y siempre, también de la tabla que vas a reemplazar. Al borrar a un jugador se borran sus historias, pero
+   el registro no las nombra una por una:
 
    ```bash
-   sqlite3 copia.sqlite "UPDATE stories SET ig = NULL, station = 'Borrada', station_key = NULL
-     WHERE id IN (34) AND player_id IS NULL; VACUUM;"
+   aws dynamodb query --table-name void-arcade-prod-pase --key-condition-expression 'pk = :p' \
+     --filter-expression '#e = :b' --expression-attribute-names '{"#e":"station"}' \
+     --expression-attribute-values '{":p":{"S":"HISTORIAS"},":b":{"S":"Borrada"}}' \
+     --query 'Items[].id.N' --output text
    ```
 
-3. Súbela y repite los demás en el panel: `jugador`, en su ficha, con el código; `temporada`, en Equipo → Datos de
-   los clientes. Si un código no aparece, esa persona se registró después de la copia: sus historias sueltas ya
-   quedaron borradas en el paso 2.
+   ¿Ya copiaste? El PITR de la tabla guarda cómo estaba antes: restáurala en otra tabla a un momento justo
+   antes de copiar y saca la lista de ahí. Bórrala después.
+2. Crea la copia como dice [`infra/README.md`](../infra/README.md#volver-a-una-copia-anterior-de-la-base)
+   (pasos 1 a 3) y, **antes de copiarla a la tabla del Pase**, borra en ella las historias: cambia `34,35`
+   por los ids de las dos listas, separados por comas. Solo cambia las que no tienen jugador en la copia,
+   igual que el botón del panel; las de los jugadores se borran en el paso 3.
+
+   ```bash
+   export COPIA=void-arcade-prod-pase-restaurada IDS=34,35
+   node --input-type=module -e "
+     import { crearMesaDynamo } from './infra/dynamo.mjs';
+     import { borrarCuentaHistoria } from './api/db.js';
+     const db = { mesa: crearMesaDynamo(process.env.COPIA) };
+     for (const id of process.env.IDS.split(',')) await borrarCuentaHistoria(db, Number(id));
+     console.log('Historias revisadas:', process.env.IDS);"
+   ```
+
+3. Cópiala (paso 4 de `infra/README.md`) y repite los demás en el panel: `jugador`, en su ficha, con el código;
+   `temporada`, en Equipo → Datos de los clientes. Si un código no aparece, esa persona se registró después de
+   la copia: sus historias sueltas ya quedaron borradas en el paso 2.
 4. **Hazlo antes de registrar a alguien.** Los códigos posteriores a la copia se vuelven a usar, y después
    podrías borrar a otra persona.
 
-**Copias de 29 días o más:** el registro dura 30 días y las copias también, pero S3 puede tardar un día más en
-borrarlas. Para esas, saca también los jugadores de la base que vas a reemplazar:
-`SELECT code, deleted_at FROM players WHERE deleted_at IS NOT NULL`.
+**Copias de 29 días o más:** PITR llega a 35 días, pero el registro solo dura 30. Para esas el registro ya no
+tiene todos los borrados: saca también los jugadores borrados de la tabla que vas a reemplazar.
+
+```bash
+aws dynamodb query --table-name void-arcade-prod-pase --key-condition-expression 'pk = :p' \
+  --filter-expression 'attribute_type(deleted_at, :s)' \
+  --expression-attribute-values '{":p":{"S":"JUGADORES"},":s":{"S":"S"}}' \
+  --query 'Items[].[code.S, deleted_at.S]' --output text
+```
 
 ## API (JSON). Errores: `{ "error": "mensaje en español para mostrar tal cual" }` con 400/401/403/404/409/429.
 

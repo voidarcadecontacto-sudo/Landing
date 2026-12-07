@@ -17,7 +17,7 @@ Incluye el **Pase VOID**: `/pase` para los clientes y `/staff` para el equipo.
 | `fotos-galeria/` | Fotos de la galería |
 | `public/` | Archivos que se publican tal cual: imágenes, videos, cabeceras |
 | `web/` | El resto de la página (Astro): `pages`, `components`, `styles`, `scripts` |
-| `api/`, `migrations/` | Reglas y base de datos del Pase VOID ([detalle](docs/pase-void.md)) |
+| `api/` | Reglas y datos del Pase VOID, sobre DynamoDB ([detalle](docs/pase-void.md)) |
 | `infra/` | Todo lo de AWS ([guía](infra/README.md)) |
 | `herramientas/` | Scripts de Python que generan la galería, los dibujos pixelados y el QR de privacidad |
 | `test/` | Pruebas automáticas |

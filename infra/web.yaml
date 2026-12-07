@@ -7,7 +7,7 @@ Description: Void Arcade (web) - pagina (S3 + CloudFront) y API del Pase VOID (L
 
 Parameters:
   Entorno: { Type: String, AllowedValues: [prod, prueba] }
-  BaseBucket: { Type: String, Description: 'Salida BaseBucket de datos.yaml' }
+  TablaPase: { Type: String, Description: 'Salida TablaPase de datos.yaml' }
   OrigenSecreto: { Type: String, NoEcho: true, MinLength: 32 }
   SetupKey: { Type: String, NoEcho: true, MinLength: 12 }
   TemporadaInicio: { Type: String, AllowedPattern: '\d{4}-\d{2}-\d{2}', Description: 'De config/temporada.json' }
@@ -79,9 +79,11 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - { Effect: Allow, Action: [s3:GetObject, s3:PutObject], Resource: !Sub 'arn:aws:s3:::${BaseBucket}/pase.sqlite' }
-              # Sin esto S3 responde 403 (no 404) cuando la base todavia no existe.
-              - { Effect: Allow, Action: s3:ListBucket, Resource: !Sub 'arn:aws:s3:::${BaseBucket}' }
+              # Solo la tabla del Pase VOID de este entorno. Las escrituras "todo o nada"
+              # (TransactWriteItems) usan estos mismos permisos por cada elemento.
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:BatchGetItem, dynamodb:Query, dynamodb:Scan, dynamodb:PutItem, dynamodb:DeleteItem, dynamodb:ConditionCheckItem]
+                Resource: !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TablaPase}'
               - { Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !GetAtt Registros.Arn }
       Tags:
         - { Key: Project, Value: void-arcade }
@@ -126,7 +128,7 @@ Resources:
       Code: { ZipFile: 'exports.handler = async () => ({ statusCode: 503 });' } # publicar.sh sube el codigo real
       Environment:
         Variables:
-          DB_BUCKET: !Ref BaseBucket
+          DB_TABLA: !Ref TablaPase
           ORIGEN_SECRETO: !Ref OrigenSecreto
           SETUP_KEY: !Ref SetupKey
           PROGRAM_START: !Ref TemporadaInicio
