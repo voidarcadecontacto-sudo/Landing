@@ -1,5 +1,25 @@
-// Consultas a la base (SQLite). Siempre con parámetros (.bind), nunca SQL concatenado con datos.
+// Datos del Pase VOID sobre una tabla clave-valor (DynamoDB en AWS, MesaMemoria en local; ver
+// api/mesa.js). `db` es { mesa, cupos }: la tabla y los cupos de uso de esta instancia.
+//
+// Cómo se cumplen las reglas sin SQL: se lee el estado, se valida la regla y se escribe con la
+// condición de que nada cambió. Cada jugador tiene un número `ver` que sube con cada cambio
+// suyo (sellos, canjes, historias, tarjetas). Si dos cajas escriben a la vez, la segunda recibe
+// un Conflicto y repite todo con los datos nuevos (conReintentos): así nadie se pasa de 2 sellos
+// por día ni canjea dos veces el mismo premio. Lo que debe ser único (teléfono, Instagram, una
+// historia por semana) tiene su propio elemento en la partición UNICO, que solo se crea si no existe.
+//
+// Partición (pk)           sk                    Qué es
+// STAFF                    000001                empleado
+// JUGADORES                00000012              jugador (con su `ver` y el resumen para el ranking)
+// J#12                     T#0001 / S#… / C#…    tarjetas, sellos y canjes de ese jugador
+// HISTORIAS                00000003              historia de Instagram
+// ESTACION                 PS51                  último premio de historia en esa estación
+// UNICO                    tel#… ig#… semana#…   guardas de unicidad
+// CONTADOR                 staff / jugador / …   consecutivos (V-0012 sale del de jugador)
+// SESION, APARATO, INTENTO (api/auth.js)          sesiones, aparatos conocidos e intentos de ingreso
 
+import { HttpError } from './http.js';
+import { conReintentos, Conflicto, errorUnico, escribirEnTandas, sinRepetir } from './mesa.js';
 import {
   aliasPublico,
   claveEstacion,
@@ -20,10 +40,63 @@ import {
   vistaTarjeta,
 } from './reglas.js';
 
+const pad = (n, w) => String(n).padStart(w, '0');
+// Los ids siguen siendo números (la API y el panel no cambian) y dicen de qué jugador son.
+const ID_TARJETA = 10_000; // tarjeta = jugador × 10.000 + n.º de tarjeta
+const ID_SELLO = 1_000_000; // sello o canje = jugador × 1.000.000 + consecutivo del jugador
+
+export const K = {
+  staff: (id) => ({ pk: 'STAFF', sk: pad(id, 6) }),
+  contador: (nombre) => ({ pk: 'CONTADOR', sk: nombre }),
+  jugador: (id) => ({ pk: 'JUGADORES', sk: pad(id, 8) }),
+  partida: (id) => `J#${id}`,
+  tarjeta: (pid, seq) => ({ pk: `J#${pid}`, sk: `T#${pad(seq, 4)}` }),
+  sello: (pid, n) => ({ pk: `J#${pid}`, sk: `S#${pad(n, 6)}` }),
+  canje: (pid, n) => ({ pk: `J#${pid}`, sk: `C#${pad(n, 6)}` }),
+  unico: (que) => ({ pk: 'UNICO', sk: que }),
+  historia: (id) => ({ pk: 'HISTORIAS', sk: pad(id, 8) }),
+  estacion: (k) => ({ pk: 'ESTACION', sk: k }),
+};
+const guardaTel = (phone) => K.unico(`tel#${phone}`);
+const guardaIg = (ig) => K.unico(`ig#${ig}`);
+const guardaSemanaIg = (semana, ig) => K.unico(`semana#${semana}#ig#${ig}`);
+const guardaSemanaJugador = (semana, pid) => K.unico(`semana#${semana}#p#${pid}`);
+
+const porSk = (a, b) => (a.sk < b.sk ? -1 : a.sk > b.sk ? 1 : 0);
+const textoAsc = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Siguiente consecutivo y la op que lo reserva (va en la misma escritura). */
+async function contador(db, nombre) {
+  const c = await db.mesa.leer('CONTADOR', nombre);
+  const n = (c?.n ?? 0) + 1;
+  return { n, op: { poner: { ...K.contador(nombre), n, ver: (c?.ver ?? 0) + 1 }, si: c ? { ver: c.ver } : 'nuevo' } };
+}
+
+/** Escribe; si falló una guarda de unicidad es un dato repetido (409), si no, un cruce (se repite). */
+async function escribirConUnicos(db, ops, guardas, que) {
+  try {
+    await db.mesa.escribir(ops);
+  } catch (err) {
+    if (err instanceof Conflicto && err.fallos.some((i) => guardas.includes(i))) throw errorUnico(que);
+    throw err;
+  }
+}
+
+/** Agrega `op` a `ops` y devuelve su índice. */
+const agregar = (ops, op) => ops.push(op) - 1;
+
 // ── Staff ──────────────────────────────────────────────────────────────────
 
+async function todoElStaff(db) {
+  return db.mesa.consultar('STAFF');
+}
+
+async function inicialesDelStaff(db) {
+  return new Map((await todoElStaff(db)).map((s) => [s.id, s.initials]));
+}
+
 export async function contarStaff(db) {
-  return (await db.prepare('SELECT COUNT(*) AS n FROM staff').first()).n;
+  return (await todoElStaff(db)).length;
 }
 
 /**
@@ -31,20 +104,17 @@ export async function contarStaff(db) {
  * repetidas son varios y el PIN decide quién entra.
  */
 export async function staffConIniciales(db, iniciales) {
-  const { results } = await db.prepare('SELECT * FROM staff WHERE active = 1 ORDER BY id').all();
   const clave = claveIniciales(iniciales);
-  return results.filter((s) => claveIniciales(s.initials) === clave);
+  return (await todoElStaff(db)).filter((s) => s.active && claveIniciales(s.initials) === clave);
 }
 
 export async function staffPorId(db, id) {
-  return db.prepare('SELECT * FROM staff WHERE id = ?').bind(id).first();
+  return db.mesa.leer('STAFF', pad(id, 6));
 }
 
 export async function listarStaff(db) {
-  const { results } = await db
-    .prepare('SELECT id, name, initials, role, active, created_at FROM staff ORDER BY active DESC, name')
-    .all();
-  return results.map(vistaStaff);
+  const lista = await todoElStaff(db);
+  return lista.sort((a, b) => b.active - a.active || textoAsc(a.name, b.name)).map(vistaStaff);
 }
 
 export function vistaStaff(s) {
@@ -58,56 +128,89 @@ export function vistaStaff(s) {
   };
 }
 
-export async function crearStaff(db, { name, initials, role, hash, salt, ahoraIso }) {
-  return db
-    .prepare(
-      `INSERT INTO staff (name, initials, role, pin_hash, pin_salt, active, created_at)
-       VALUES (?, ?, ?, ?, ?, 1, ?) RETURNING id, name, initials, role, active, created_at`,
-    )
-    .bind(name, initials, role, hash, salt, ahoraIso)
-    .first();
+/**
+ * Crea un empleado. Con `primero` (configuración inicial) solo lo crea si todavía no hay
+ * nadie y devuelve null si otro se adelantó. Las iniciales no se pueden repetir entre activos.
+ * Todos los cambios del equipo pasan por el contador `staff`: dos admins a la vez no se cruzan.
+ */
+export async function crearStaff(db, { name, initials, role, hash, salt, ahoraIso, primero = false }) {
+  return conReintentos(async () => {
+    // El contador (con su `ver`) antes que la lista: ver cargarJugador.
+    const { n: id, op } = await contador(db, 'staff');
+    const lista = await todoElStaff(db);
+    if (primero && lista.length) return null;
+    const clave = claveIniciales(initials);
+    if (lista.some((s) => s.active && claveIniciales(s.initials) === clave)) throw errorUnico('staff.initials');
+    const fila = {
+      ...K.staff(id), id, name, initials, role, pin_hash: hash, pin_salt: salt, active: 1, created_at: ahoraIso, ver: 1,
+    };
+    await db.mesa.escribir([op, { poner: fila, si: 'nuevo' }]);
+    return fila;
+  });
 }
 
 export async function contarAdminsActivos(db) {
-  return (await db.prepare("SELECT COUNT(*) AS n FROM staff WHERE active = 1 AND role = 'admin'").first()).n;
+  return (await todoElStaff(db)).filter((s) => s.active && s.role === 'admin').length;
 }
 
 /**
- * Aplica cambios { active?, role?, initials?, hash?, salt? } a `actual` (la fila de hoy). Si se
- * desactiva o cambia el PIN, cierra sus sesiones y olvida sus aparatos conocidos, salvo el que hace
- * el cambio (`equipo`).
+ * Aplica cambios { active?, role?, initials?, hash?, salt? } a `actual`. Si se desactiva o cambia
+ * el PIN, cierra sus sesiones y olvida sus aparatos conocidos, salvo el que hace el cambio
+ * (`equipo`). Vuelve a exigir, sobre los datos de ese momento, que las iniciales no se repitan
+ * y que quede al menos un admin activo.
  */
 export async function actualizarStaff(db, actual, cambios, equipo = null) {
   const { id } = actual;
-  const stmts = [];
-  if (cambios.active !== undefined) {
-    stmts.push(db.prepare('UPDATE staff SET active = ? WHERE id = ?').bind(cambios.active ? 1 : 0, id));
-  }
-  if (cambios.role !== undefined) {
-    stmts.push(db.prepare('UPDATE staff SET role = ? WHERE id = ?').bind(cambios.role, id));
-  }
-  if (cambios.initials !== undefined) {
-    stmts.push(db.prepare('UPDATE staff SET initials = ? WHERE id = ?').bind(cambios.initials, id));
-  }
-  if (cambios.hash !== undefined) {
-    stmts.push(db.prepare('UPDATE staff SET pin_hash = ?, pin_salt = ? WHERE id = ?').bind(cambios.hash, cambios.salt, id));
-  }
-  if (cambios.active === false || cambios.hash !== undefined) {
-    stmts.push(db.prepare('DELETE FROM sessions WHERE staff_id = ?').bind(id));
-    const salvo = cambios.active === false ? '' : equipo || '';
-    stmts.push(db.prepare('DELETE FROM staff_devices WHERE staff_id = ? AND token_hash <> ?').bind(id, salvo));
-  }
-  if (cambios.hash !== undefined) {
-    // Los fallos de esta cuenta eran contra el PIN viejo. También se borran los de aparatos nuevos:
-    // la caja deja de ser conocida si el PIN se cambia desde otro aparato, y quedaría frenada por
-    // fallos ajenos. Los de otras cuentas no se tocan: siguen sumando para el tope por red y el general.
-    stmts.push(
-      db
-        .prepare('DELETE FROM login_attempts WHERE account IN (?, ?)')
-        .bind(claveIniciales(actual.initials), claveIniciales(cambios.initials ?? actual.initials)),
-    );
-  }
-  if (stmts.length) await db.batch(stmts);
+  await conReintentos(async () => {
+    const cont = await db.mesa.leer('CONTADOR', 'staff'); // primero: ver cargarJugador
+    const [lista, sesiones, aparatos, intentos] = await Promise.all([
+      todoElStaff(db),
+      db.mesa.consultar('SESION'),
+      db.mesa.consultar('APARATO'),
+      cambios.hash !== undefined ? db.mesa.consultar('INTENTO') : [],
+    ]);
+    const fila = lista.find((s) => s.id === id);
+    if (!fila) return;
+    const nueva = { ...fila, ver: fila.ver + 1 };
+    if (cambios.active !== undefined) nueva.active = cambios.active ? 1 : 0;
+    if (cambios.role !== undefined) nueva.role = cambios.role;
+    if (cambios.initials !== undefined) nueva.initials = cambios.initials;
+    if (cambios.hash !== undefined) Object.assign(nueva, { pin_hash: cambios.hash, pin_salt: cambios.salt });
+
+    const otros = lista.filter((s) => s.id !== id);
+    const revisarIniciales = cambios.initials !== undefined || cambios.hash !== undefined || (nueva.active && !fila.active);
+    if (revisarIniciales && nueva.active && otros.some((s) => s.active && claveIniciales(s.initials) === claveIniciales(nueva.initials))) {
+      throw errorUnico('staff.initials');
+    }
+    const eraAdmin = fila.active && fila.role === 'admin';
+    const sigueAdmin = nueva.active && nueva.role === 'admin';
+    if (eraAdmin && !sigueAdmin && !otros.some((s) => s.active && s.role === 'admin')) {
+      throw new HttpError(409, 'Debe quedar al menos un admin activo.');
+    }
+
+    const ops = [
+      { poner: { ...K.contador('staff'), n: cont?.n ?? id, ver: (cont?.ver ?? 0) + 1 }, si: cont ? { ver: cont.ver } : 'nuevo' },
+      { poner: nueva, si: { ver: fila.ver } },
+    ];
+    const limpieza = [];
+    if (cambios.active === false || cambios.hash !== undefined) {
+      for (const x of sesiones) if (x.staff_id === id) limpieza.push({ borrar: { pk: x.pk, sk: x.sk } });
+      const salvo = cambios.active === false ? null : equipo;
+      for (const d of aparatos) if (d.staff_id === id && d.token_hash !== salvo) limpieza.push({ borrar: { pk: d.pk, sk: d.sk } });
+    }
+    if (cambios.hash !== undefined) {
+      // Los fallos de esta cuenta eran contra el PIN viejo; también los de aparatos nuevos: la caja
+      // quedaría frenada por fallos ajenos. Los de otras cuentas siguen sumando para los topes.
+      const cuentas = [claveIniciales(fila.initials), claveIniciales(nueva.initials)];
+      for (const x of intentos) if (cuentas.includes(x.account)) limpieza.push({ borrar: { pk: x.pk, sk: x.sk } });
+    }
+    // Casi siempre cabe todo en una escritura atómica; si no, la limpieza va después.
+    if (ops.length + limpieza.length <= 100) await db.mesa.escribir([...ops, ...limpieza]);
+    else {
+      await db.mesa.escribir(ops);
+      await escribirEnTandas(db.mesa, limpieza);
+    }
+  });
 }
 
 // ── Jugadores ──────────────────────────────────────────────────────────────
@@ -126,373 +229,497 @@ export function vistaJugador(p) {
   };
 }
 
+/**
+ * Jugador + todo lo de su partición (tarjetas por n.º, sellos y canjes en orden). Con
+ * `historias`, también todas las historias. El jugador se lee PRIMERO y lo demás después: si
+ * alguien escribe entre las dos lecturas, el `ver` leído ya es viejo y la escritura falla. Al
+ * revés (o a la vez) podría validarse una regla con sellos viejos y un `ver` nuevo.
+ */
+async function cargarJugador(db, id, { historias = false } = {}) {
+  const p = await db.mesa.leer('JUGADORES', pad(id, 8));
+  if (!p) return null;
+  const [items, todas] = await Promise.all([db.mesa.consultar(K.partida(id)), historias ? db.mesa.consultar('HISTORIAS') : null]);
+  return {
+    p,
+    cards: items.filter((x) => x.sk.startsWith('T#')),
+    stamps: items.filter((x) => x.sk.startsWith('S#')),
+    reds: items.filter((x) => x.sk.startsWith('C#')),
+    historias: todas,
+  };
+}
+
+/** Op que guarda el jugador con `cambios` y sube su `ver`, solo si nadie lo cambió desde que se leyó. */
+function opJugador(p, cambios = {}) {
+  return { poner: { ...p, ...cambios, ver: p.ver + 1 }, si: { ver: p.ver } };
+}
+
+/**
+ * Resumen para el ranking, guardado en el jugador: { 'YYYY-MM-DD': [sellos vigentes, último a las] }.
+ * Así el ranking lee una sola partición y sigue filtrando por las fechas de la temporada.
+ */
+function resumenVisitas(sellos) {
+  const v = {};
+  for (const s of sellos) {
+    if (s.voided_at) continue;
+    const e = (v[s.visit_date] ||= [0, '']);
+    e[0] += 1;
+    if (s.created_at > e[1]) e[1] = s.created_at;
+  }
+  return v;
+}
+
+function nuevaTarjeta(pid, seq, ahoraIso, vence, staffId) {
+  return {
+    ...K.tarjeta(pid, seq), id: pid * ID_TARJETA + seq, player_id: pid, seq,
+    issued_at: ahoraIso, expires_at: vence, completed_at: null, issued_by: staffId,
+  };
+}
+
+const activaHoy = (t, hoy) => !t.completed_at && t.expires_at >= hoy;
+
 /** Un jugador con los datos borrados ya no existe para la API: solo quedan sus conteos. */
 export async function jugadorPorId(db, id) {
-  return db.prepare('SELECT * FROM players WHERE id = ? AND deleted_at IS NULL').bind(id).first();
+  const p = await db.mesa.leer('JUGADORES', pad(id, 8));
+  return p && !p.deleted_at ? p : null;
 }
 
 export async function jugadorPorCampo(db, campo, valor) {
-  const columnas = { phone: 'phone', ig: 'ig', code: 'code' };
-  const col = columnas[campo];
-  if (!col || !valor) return null;
-  return db.prepare(`SELECT * FROM players WHERE ${col} = ? AND deleted_at IS NULL`).bind(valor).first();
+  if (!valor) return null;
+  let id;
+  if (campo === 'code') {
+    const m = /^V-(\d+)$/.exec(valor);
+    id = m ? Number(m[1]) : null;
+  } else if (campo === 'phone' || campo === 'ig') {
+    id = (await db.mesa.leer('UNICO', (campo === 'phone' ? guardaTel : guardaIg)(valor).sk))?.id ?? null;
+  }
+  if (!id) return null;
+  const p = await jugadorPorId(db, id);
+  return p && p[campo] === valor ? p : null;
 }
 
 /** Búsqueda del staff por nombre, teléfono, ig o código (máx. 20). */
 export async function buscarJugadores(db, { texto, digitos, ig, codigo }) {
-  if (!texto) {
-    const { results } = await db.prepare('SELECT * FROM players WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 20').all();
-    return results;
+  const todos = (await db.mesa.consultar('JUGADORES')).filter((p) => !p.deleted_at);
+  if (!texto) return todos.sort((a, b) => b.id - a.id).slice(0, 20);
+  // Como el LIKE de antes: sin distinguir mayúsculas.
+  const t = texto.toLowerCase();
+  const d = digitos && digitos.length >= 3 ? digitos : '';
+  const i = ig ? ig.toLowerCase() : '';
+  const c = codigo || '';
+  return todos
+    .filter((p) =>
+      p.name.toLowerCase().includes(t)
+      || (d && p.phone && p.phone.includes(d))
+      || (i && p.ig && p.ig.includes(i))
+      || (c && p.code === c))
+    .sort((a, b) => (b.code === c) - (a.code === c) || textoAsc(a.name, b.name))
+    .slice(0, 20);
+}
+
+/** Historias sueltas con ese Instagram: pasan a ser del jugador (ops para la misma escritura). */
+async function opsVincularHistorias(db, ig, id) {
+  const ops = [];
+  for (const h of await db.mesa.consultar('HISTORIAS')) {
+    if (h.ig !== ig || h.player_id != null) continue;
+    ops.push({ poner: { ...h, player_id: id, ver: h.ver + 1 }, si: { ver: h.ver } });
+    ops.push({ poner: { ...guardaSemanaJugador(h.week_start, id), id: h.id } });
   }
-  const escapar = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
-  const { results } = await db
-    .prepare(
-      `SELECT * FROM players
-        WHERE deleted_at IS NULL
-          AND (name LIKE ?1 ESCAPE '\\'
-               OR (?2 <> '' AND phone LIKE ?2 ESCAPE '\\')
-               OR (?3 <> '' AND ig LIKE ?3 ESCAPE '\\')
-               OR code = ?4)
-        ORDER BY (code = ?4) DESC, name
-        LIMIT 20`,
-    )
-    .bind(
-      `%${escapar(texto)}%`,
-      digitos && digitos.length >= 3 ? `%${escapar(digitos)}%` : '',
-      ig ? `%${escapar(ig)}%` : '',
-      codigo || '',
-    )
-    .all();
-  return results;
+  return ops;
 }
 
 /**
- * Crea jugador + tarjeta 1 en una transacción y le asigna el código V-0000. Siempre se llama
+ * Crea jugador + tarjeta 1 de una vez y le asigna el código V-0000. Siempre se llama
  * con la autorización de datos ya dada: guarda cuándo y quién la registró.
  */
 export async function crearJugador(db, { name, phone, ig, isMinor, staffId, ahoraIso, hoy, inicioTemporada, finTemporada }) {
   const vence = vencimientoTarjeta(inicioVigencia(hoy, inicioTemporada), finTemporada);
-  const stmts = [
-    db
-      .prepare(
-        `INSERT INTO players (name, phone, ig, is_minor, created_at, created_by, consent_at, consent_by)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5, ?6) RETURNING id`,
-      )
-      .bind(name, phone, ig, isMinor ? 1 : 0, ahoraIso, staffId),
-    db
-      .prepare(
-        `INSERT INTO cards (player_id, seq, issued_at, expires_at, issued_by)
-         VALUES (last_insert_rowid(), 1, ?, ?, ?)`,
-      )
-      .bind(ahoraIso, vence, staffId),
-    db.prepare("UPDATE players SET code = 'V-' || printf('%04d', id) WHERE code IS NULL"),
-  ];
-  if (ig) {
-    // Historias registradas antes de que la cuenta fuera jugador: se vinculan.
-    stmts.push(db.prepare('UPDATE stories SET player_id = (SELECT id FROM players WHERE ig = ?1) WHERE ig = ?1 AND player_id IS NULL').bind(ig));
-  }
-  const res = await db.batch(stmts);
-  return res[0].results[0].id;
+  return conReintentos(async () => {
+    const { n: id, op } = await contador(db, 'jugador');
+    const p = {
+      ...K.jugador(id), id, code: `V-${pad(id, 4)}`, name, phone, ig, is_minor: isMinor ? 1 : 0,
+      created_at: ahoraIso, created_by: staffId, consent_at: ahoraIso, consent_by: staffId,
+      deleted_at: null, deleted_by: null, sec: 0, visitas: {}, tarjetas_completas: 0, ver: 1,
+    };
+    const ops = [op, { poner: p, si: 'nuevo' }, { poner: nuevaTarjeta(id, 1, ahoraIso, vence, staffId), si: 'nuevo' }];
+    const guardas = [];
+    if (phone) guardas.push(agregar(ops, { poner: { ...guardaTel(phone), id }, si: 'nuevo' }));
+    if (ig) {
+      guardas.push(agregar(ops, { poner: { ...guardaIg(ig), id }, si: 'nuevo' }));
+      ops.push(...(await opsVincularHistorias(db, ig, id)));
+    }
+    await escribirConUnicos(db, ops, guardas, 'players');
+    return id;
+  });
 }
 
 export async function actualizarJugador(db, id, { name, phone, ig }) {
-  const sets = [];
-  const vals = [];
-  if (name !== undefined) { sets.push('name = ?'); vals.push(name); }
-  if (phone !== undefined) { sets.push('phone = ?'); vals.push(phone); }
-  if (ig !== undefined) { sets.push('ig = ?'); vals.push(ig); }
-  if (!sets.length) return;
-  const stmts = [db.prepare(`UPDATE players SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id)];
-  if (ig) {
-    stmts.push(db.prepare('UPDATE stories SET player_id = ? WHERE ig = ? AND player_id IS NULL').bind(id, ig));
-  }
-  await db.batch(stmts);
+  if (name === undefined && phone === undefined && ig === undefined) return;
+  await conReintentos(async () => {
+    const p = await db.mesa.leer('JUGADORES', pad(id, 8));
+    if (!p || p.deleted_at) return;
+    const cambios = {};
+    if (name !== undefined) cambios.name = name;
+    if (phone !== undefined) cambios.phone = phone;
+    if (ig !== undefined) cambios.ig = ig;
+    const ops = [opJugador(p, cambios)];
+    const guardas = [];
+    if (phone !== undefined && phone !== p.phone) {
+      if (p.phone) ops.push({ borrar: guardaTel(p.phone) });
+      if (phone) guardas.push(agregar(ops, { poner: { ...guardaTel(phone), id }, si: 'nuevo' }));
+    }
+    if (ig !== undefined && ig !== p.ig) {
+      if (p.ig) ops.push({ borrar: guardaIg(p.ig) });
+      if (ig) guardas.push(agregar(ops, { poner: { ...guardaIg(ig), id }, si: 'nuevo' }));
+    }
+    if (ig) ops.push(...(await opsVincularHistorias(db, ig, id)));
+    await escribirConUnicos(db, ops, guardas, 'players');
+  });
 }
 
 /** Registra la autorización de un jugador creado antes de pedirla. No pisa una que ya exista. */
 export async function registrarAutorizacion(db, id, { staffId, ahoraIso }) {
-  await db
-    .prepare('UPDATE players SET consent_at = ?, consent_by = ? WHERE id = ? AND consent_at IS NULL')
-    .bind(ahoraIso, staffId, id)
-    .run();
+  await conReintentos(async () => {
+    const p = await db.mesa.leer('JUGADORES', pad(id, 8));
+    if (!p || p.consent_at) return;
+    await db.mesa.escribir([opJugador(p, { consent_at: ahoraIso, consent_by: staffId })]);
+  });
 }
 
 // La estación puede traer un nombre (opción "Otra") y ninguna métrica la usa.
 // 'Borrada' no choca con una estación real: esas se guardan en mayúsculas.
-const HISTORIA_BORRADA = "player_id = NULL, ig = NULL, station = 'Borrada', station_key = NULL";
+const HISTORIA_BORRADA = { player_id: null, ig: null, station: 'Borrada', station_key: null };
+
+/** Ops que dejan una historia sin cuenta ni jugador y quitan sus guardas de "1 por semana". */
+function opsBorrarHistoria(h, conCondicion = true) {
+  const ops = [{ poner: { ...h, ...HISTORIA_BORRADA, ver: h.ver + 1 }, ...(conCondicion && { si: { ver: h.ver } }) }];
+  if (h.ig) ops.push({ borrar: guardaSemanaIg(h.week_start, h.ig) });
+  if (h.player_id != null) ops.push({ borrar: guardaSemanaJugador(h.week_start, h.player_id) });
+  return ops;
+}
+
+const JUGADOR_BORRADO = { name: 'Datos borrados', phone: null, ig: null, consent_at: null, consent_by: null };
 
 /**
  * Borra los datos personales de un jugador (o de todos, con id null) y conserva los conteos:
  * las tarjetas, sellos y canjes quedan sin nombre, teléfono ni Instagram. También limpia lo que es
  * texto libre (la estación de las historias y los motivos de anulación) y, si se borra todo, la
- * IP de los ingresos fallidos. No se puede deshacer.
+ * IP de los ingresos fallidos. No se puede deshacer (salvo restaurando una copia: docs/pase-void.md).
  */
 export async function borrarDatos(db, id, { staffId, ahoraIso }) {
-  const uno = id !== null;
-  const stmts = [
-    // Antes que el jugador, para alcanzar también las historias sueltas con su Instagram.
-    // Sin jugador ni cuenta, la regla "1 por semana" deja de aplicarles y el índice único no estorba.
-    uno
-      ? db.prepare(`UPDATE stories SET ${HISTORIA_BORRADA} WHERE player_id = ?1 OR ig = (SELECT ig FROM players WHERE id = ?1)`).bind(id)
-      : db.prepare(`UPDATE stories SET ${HISTORIA_BORRADA} WHERE station <> 'Borrada'`),
-    db
-      .prepare(`UPDATE stamps SET void_reason = 'Texto borrado' WHERE void_reason IS NOT NULL${uno ? ' AND player_id = ?' : ''}`)
-      .bind(...(uno ? [id] : [])),
-    db
-      .prepare(
-        `UPDATE players SET name = 'Datos borrados', phone = NULL, ig = NULL, consent_at = NULL, consent_by = NULL,
-                deleted_at = ?, deleted_by = ? WHERE deleted_at IS NULL${uno ? ' AND id = ?' : ''}`,
-      )
-      .bind(ahoraIso, staffId, ...(uno ? [id] : [])),
-  ];
-  if (!uno) stmts.push(db.prepare("UPDATE login_attempts SET ip = ''"));
-  const res = await db.batch(stmts);
-  await compactar(db);
-  return { jugadores: res[2].meta.changes, historias: res[0].meta.changes };
+  if (id === null) return borrarTemporada(db, { staffId, ahoraIso });
+  return conReintentos(async () => {
+    const c = await cargarJugador(db, id, { historias: true });
+    if (!c || c.p.deleted_at) return { jugadores: 0, historias: 0 };
+    const { historias } = c;
+    const { p } = c;
+    // También las historias sueltas con su Instagram. Sin jugador ni cuenta, la regla
+    // "1 por semana" deja de aplicarles.
+    const suyas = historias.filter((h) => h.player_id === id || (p.ig && h.ig === p.ig));
+    const ops = [opJugador(p, { ...JUGADOR_BORRADO, deleted_at: ahoraIso, deleted_by: staffId })];
+    if (p.phone) ops.push({ borrar: guardaTel(p.phone) });
+    if (p.ig) ops.push({ borrar: guardaIg(p.ig) });
+    for (const s of c.stamps) if (s.void_reason != null) ops.push({ poner: { ...s, void_reason: 'Texto borrado' } });
+    // Una guarda puede salir en dos historias: una sola op por elemento.
+    const resto = sinRepetir(suyas.flatMap((h) => opsBorrarHistoria(h, false)));
+    // El jugador va primero y con condición: si la escritura no cabe en una, lo demás se repite igual.
+    if (ops.length + resto.length <= 100) await db.mesa.escribir([...ops, ...resto]);
+    else {
+      await db.mesa.escribir(ops);
+      await escribirEnTandas(db.mesa, resto);
+    }
+    return { jugadores: 1, historias: suyas.length };
+  });
+}
+
+/** Fin de temporada: sin nadie usando el panel, por eso va en tandas y sin condiciones. */
+async function borrarTemporada(db, { staffId, ahoraIso }) {
+  const todo = await db.mesa.recorrer();
+  const ops = [];
+  let jugadores = 0;
+  let historias = 0;
+  for (const x of todo) {
+    if (x.pk === 'HISTORIAS' && x.station !== 'Borrada') {
+      historias += 1;
+      ops.push(...opsBorrarHistoria(x, false));
+    } else if (x.pk === 'JUGADORES' && !x.deleted_at) {
+      jugadores += 1;
+      ops.push({ poner: { ...x, ...JUGADOR_BORRADO, deleted_at: ahoraIso, deleted_by: staffId, ver: x.ver + 1 } });
+      if (x.phone) ops.push({ borrar: guardaTel(x.phone) });
+      if (x.ig) ops.push({ borrar: guardaIg(x.ig) });
+    } else if (x.pk.startsWith('J#') && x.sk.startsWith('S#') && x.void_reason != null && x.void_reason !== 'Texto borrado') {
+      ops.push({ poner: { ...x, void_reason: 'Texto borrado' } });
+    } else if (x.pk === 'INTENTO' && x.ip) {
+      ops.push({ poner: { ...x, ip: '' } });
+    }
+  }
+  // Una guarda puede salir dos veces (dos historias del mismo jugador): una sola op por elemento.
+  const unicas = sinRepetir(ops);
+  await escribirEnTandas(db.mesa, unicas);
+  return { jugadores, historias };
 }
 
 /** Quita la cuenta de Instagram y la estación de una historia de alguien que no tiene pase. */
 export async function borrarCuentaHistoria(db, id) {
-  await db.prepare(`UPDATE stories SET ${HISTORIA_BORRADA} WHERE id = ? AND player_id IS NULL`).bind(id).run();
-  await compactar(db);
-}
-
-/** SQLite deja el texto viejo en los espacios libres del archivo: VACUUM lo reescribe sin él. */
-async function compactar(db) {
-  await db.prepare('VACUUM').run();
+  await conReintentos(async () => {
+    const h = await db.mesa.leer('HISTORIAS', pad(id, 8));
+    if (!h || h.player_id != null) return;
+    await db.mesa.escribir(opsBorrarHistoria(h));
+  });
 }
 
 /** Cuántos registros siguen con datos personales (para el aviso al terminar la temporada). */
 export async function contarDatos(db, hoy) {
-  return db
-    .prepare(
-      `SELECT (SELECT COUNT(*) FROM players WHERE deleted_at IS NULL) AS jugadores,
-              (SELECT COUNT(*) FROM stories WHERE ig IS NOT NULL OR player_id IS NOT NULL) AS historias,
-              (SELECT COUNT(*) FROM stories WHERE (ig IS NOT NULL OR player_id IS NOT NULL)
-                  AND used_at IS NULL AND expires_on >= ?) AS pendientes`,
-    )
-    .bind(hoy)
-    .first();
+  const [jugadores, historias] = await Promise.all([db.mesa.consultar('JUGADORES'), db.mesa.consultar('HISTORIAS')]);
+  const conDatos = historias.filter((h) => h.ig != null || h.player_id != null);
+  return {
+    jugadores: jugadores.filter((p) => !p.deleted_at).length,
+    historias: conDatos.length,
+    pendientes: conDatos.filter((h) => h.used_at == null && h.expires_on >= hoy).length,
+  };
 }
 
 // ── Tarjetas, sellos y canjes ──────────────────────────────────────────────
 
 /** Tarjeta activa (no completada y no vencida) o null. */
 export async function tarjetaActiva(db, playerId, hoy) {
-  return db
-    .prepare(
-      `SELECT * FROM cards WHERE player_id = ? AND completed_at IS NULL AND expires_at >= ?
-        ORDER BY seq DESC LIMIT 1`,
-    )
-    .bind(playerId, hoy)
-    .first();
+  const cards = await db.mesa.consultar(K.partida(playerId), 'T#');
+  return cards.filter((t) => activaHoy(t, hoy)).pop() || null;
 }
 
 /**
- * Entrega una tarjeta nueva SOLO si el jugador no tiene una activa. La condición va
- * dentro del INSERT: dos cajas a la vez no pueden entregarle dos tarjetas activas.
+ * Devuelve la tarjeta activa; si no hay, entrega una nueva. Va con el `ver` del jugador:
+ * dos cajas a la vez no pueden entregarle dos tarjetas activas.
  */
-export function stmtNuevaTarjeta(db, { playerId, ahoraIso, hoy, staffId, fin }) {
-  return db
-    .prepare(
-      `INSERT INTO cards (player_id, seq, issued_at, expires_at, issued_by)
-       SELECT ?1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM cards WHERE player_id = ?1), ?2, ?3, ?4
-        WHERE NOT EXISTS (SELECT 1 FROM cards WHERE player_id = ?1 AND completed_at IS NULL AND expires_at >= ?5)`,
-    )
-    .bind(playerId, ahoraIso, vencimientoTarjeta(hoy, fin), staffId, hoy);
-}
-
-/** Devuelve la tarjeta activa; si no hay, entrega una nueva. */
 export async function asegurarTarjeta(db, { playerId, ahoraIso, hoy, staffId, fin }) {
-  const actual = await tarjetaActiva(db, playerId, hoy);
-  if (actual) return actual;
-  await stmtNuevaTarjeta(db, { playerId, ahoraIso, hoy, staffId, fin }).run();
-  return tarjetaActiva(db, playerId, hoy);
+  return conReintentos(async () => {
+    const c = await cargarJugador(db, playerId);
+    if (!c) return null;
+    const actual = c.cards.filter((t) => activaHoy(t, hoy)).pop();
+    if (actual) return actual;
+    const seq = Math.max(0, ...c.cards.map((t) => t.seq)) + 1;
+    const card = nuevaTarjeta(playerId, seq, ahoraIso, vencimientoTarjeta(hoy, fin), staffId);
+    await db.mesa.escribir([opJugador(c.p), { poner: card, si: 'nuevo' }]);
+    return card;
+  });
 }
 
 export async function sellosDeTarjeta(db, cardId) {
-  return (await db.prepare('SELECT * FROM stamps WHERE card_id = ? ORDER BY id').bind(cardId).all()).results;
+  const pid = Math.floor(cardId / ID_TARJETA);
+  return (await db.mesa.consultar(K.partida(pid), 'S#')).filter((s) => s.card_id === cardId);
 }
 
 export async function canjesDeTarjeta(db, cardId) {
-  return (await db.prepare('SELECT * FROM redemptions WHERE card_id = ?').bind(cardId).all()).results;
+  const pid = Math.floor(cardId / ID_TARJETA);
+  return (await db.mesa.consultar(K.partida(pid), 'C#')).filter((r) => r.card_id === cardId);
 }
 
 export async function sellosHoy(db, playerId, hoy) {
-  return (
-    await db
-      .prepare('SELECT COUNT(*) AS n FROM stamps WHERE player_id = ? AND visit_date = ? AND voided_at IS NULL')
-      .bind(playerId, hoy)
-      .first()
-  ).n;
+  const sellos = await db.mesa.consultar(K.partida(playerId), 'S#');
+  return sellos.filter((s) => s.visit_date === hoy && !s.voided_at).length;
 }
 
 /**
- * Inserta `count` sellos (1 o 2) SOLO si siguen valiendo las reglas 2, 3 y 6:
- * la tarjeta sigue activa, el jugador no pasa de 2 sellos hoy, la tarjeta no pasa
- * de 5 ni de 3 de horas. Las condiciones van dentro del mismo INSERT, que SQLite ejecuta
- * de forma atómica: dos cajas a la vez no pueden pasarse del límite.
- * Devuelve cuántos sellos insertó (0 o `count`).
+ * Pone `count` sellos (1 o 2) SOLO si siguen valiendo las reglas 2, 3 y 6: la tarjeta sigue
+ * activa, el jugador no pasa de 2 sellos hoy, la tarjeta no pasa de 5 ni de 3 de horas. Se
+ * validan sobre lo último guardado y se escriben con el `ver` del jugador: dos cajas a la vez
+ * no pueden pasarse del límite. Devuelve cuántos sellos puso (0 o `count`).
  */
 export async function insertarSellos(db, { cardId, playerId, kind, count, hoy, staffId, ahoraIso }) {
-  const r = await db
-    .prepare(
-      `INSERT INTO stamps (card_id, player_id, kind, visit_date, staff_id, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6 FROM (SELECT 1 AS n UNION ALL SELECT 2) AS k
-        WHERE k.n <= ?7
-          AND EXISTS (SELECT 1 FROM cards WHERE id = ?1 AND player_id = ?2 AND completed_at IS NULL AND expires_at >= ?4)
-          AND (SELECT COUNT(*) FROM stamps WHERE player_id = ?2 AND visit_date = ?4 AND voided_at IS NULL) + ?7 <= ?8
-          AND (SELECT COUNT(*) FROM stamps WHERE card_id = ?1 AND voided_at IS NULL) + ?7 <= ?9
-          AND (?3 <> 'horas'
-               OR (SELECT COUNT(*) FROM stamps WHERE card_id = ?1 AND kind = 'horas' AND voided_at IS NULL) + ?7 <= ?10)`,
-    )
-    .bind(cardId, playerId, kind, hoy, staffId, ahoraIso, count, MAX_SELLOS_POR_VISITA, SELLOS_POR_TARJETA, MAX_SELLOS_HORAS)
-    .run();
-  return r.meta.changes;
+  return conReintentos(async () => {
+    const c = await cargarJugador(db, playerId);
+    if (!c) return 0;
+    const card = c.cards.find((t) => t.id === cardId && t.player_id === playerId && activaHoy(t, hoy));
+    if (!card) return 0;
+    const vigentes = c.stamps.filter((s) => !s.voided_at);
+    const enTarjeta = vigentes.filter((s) => s.card_id === cardId);
+    if (vigentes.filter((s) => s.visit_date === hoy).length + count > MAX_SELLOS_POR_VISITA) return 0;
+    if (enTarjeta.length + count > SELLOS_POR_TARJETA) return 0;
+    if (kind === 'horas' && enTarjeta.filter((s) => s.kind === 'horas').length + count > MAX_SELLOS_HORAS) return 0;
+
+    let sec = c.p.sec ?? 0;
+    const nuevos = [];
+    for (let i = 0; i < count; i++) {
+      sec += 1;
+      nuevos.push({
+        ...K.sello(playerId, sec), id: playerId * ID_SELLO + sec, card_id: cardId, player_id: playerId, kind,
+        visit_date: hoy, staff_id: staffId, created_at: ahoraIso, voided_at: null, void_reason: null, voided_by: null,
+      });
+    }
+    await db.mesa.escribir([
+      opJugador(c.p, { sec, visitas: resumenVisitas([...c.stamps, ...nuevos]) }),
+      ...nuevos.map((s) => ({ poner: s, si: 'nuevo' })),
+    ]);
+    return count;
+  });
 }
 
 export async function selloPorId(db, id) {
-  return db.prepare('SELECT * FROM stamps WHERE id = ?').bind(id).first();
+  const pid = Math.floor(id / ID_SELLO);
+  if (pid < 1) return null;
+  return db.mesa.leer(K.partida(pid), K.sello(pid, id % ID_SELLO).sk);
 }
 
 export async function anularSello(db, { id, reason, staffId, ahoraIso }) {
-  await db
-    .prepare('UPDATE stamps SET voided_at = ?, void_reason = ?, voided_by = ? WHERE id = ? AND voided_at IS NULL')
-    .bind(ahoraIso, reason, staffId, id)
-    .run();
+  const pid = Math.floor(id / ID_SELLO);
+  await conReintentos(async () => {
+    const c = await cargarJugador(db, pid);
+    const s = c?.stamps.find((x) => x.id === id);
+    if (!s || s.voided_at) return;
+    const anulado = { ...s, voided_at: ahoraIso, void_reason: reason, voided_by: staffId };
+    await db.mesa.escribir([
+      opJugador(c.p, { visitas: resumenVisitas(c.stamps.map((x) => (x.id === id ? anulado : x))) }),
+      { poner: anulado },
+    ]);
+  });
 }
 
 export async function hayCanjeHoy(db, playerId, hoy) {
-  const f = await db
-    .prepare('SELECT 1 AS si FROM redemptions WHERE player_id = ? AND visit_date = ? LIMIT 1')
-    .bind(playerId, hoy)
-    .first();
-  return Boolean(f);
+  const canjes = await db.mesa.consultar(K.partida(playerId), 'C#');
+  return canjes.some((r) => r.visit_date === hoy);
 }
 
 /**
- * Canje; si es el de 5 cierra la tarjeta y entrega una nueva (todo en una transacción).
- * El INSERT solo ocurre si siguen valiendo las reglas 4, 5, 6 y "no acumulable con la
- * historia el mismo día"; el cierre y la tarjeta nueva dependen de que el canje exista.
- * Devuelve true si el canje quedó registrado.
+ * Canje; si es el de 5 cierra la tarjeta y entrega una nueva (todo en una escritura). Solo
+ * ocurre si siguen valiendo las reglas 4, 5, 6 y "no acumulable con la historia el mismo día",
+ * validadas sobre lo último guardado. Devuelve true si el canje quedó registrado.
  */
 export async function registrarCanje(db, { card, tier, hoy, staffId, ahoraIso, fin }) {
-  const stmts = [
-    db
-      .prepare(
-        `INSERT INTO redemptions (card_id, player_id, tier, visit_date, staff_id, created_at)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6
-          WHERE EXISTS (SELECT 1 FROM cards WHERE id = ?1 AND completed_at IS NULL AND expires_at >= ?4)
-            AND NOT EXISTS (SELECT 1 FROM redemptions WHERE card_id = ?1 AND tier = ?3)
-            AND NOT EXISTS (SELECT 1 FROM stories WHERE player_id = ?2 AND visit_date = ?4)
-            AND (SELECT COUNT(*) FROM stamps WHERE card_id = ?1 AND voided_at IS NULL) >= ?3
-            AND (?3 <> 5
-                 OR (SELECT COUNT(*) FROM stamps WHERE card_id = ?1 AND kind = 'comida' AND voided_at IS NULL) >= ?7)`,
-      )
-      .bind(card.id, card.player_id, tier, hoy, staffId, ahoraIso, MIN_SELLOS_COMIDA),
-  ];
-  if (tier === 5) {
-    stmts.push(
-      db
-        .prepare(
-          `UPDATE cards SET completed_at = ?2
-            WHERE id = ?1 AND completed_at IS NULL
-              AND EXISTS (SELECT 1 FROM redemptions WHERE card_id = ?1 AND tier = 5)`,
-        )
-        .bind(card.id, ahoraIso),
-    );
-    stmts.push(stmtNuevaTarjeta(db, { playerId: card.player_id, ahoraIso, hoy, staffId, fin }));
-  }
-  const res = await db.batch(stmts);
-  return res[0].meta.changes === 1;
+  const pid = card.player_id;
+  return conReintentos(async () => {
+    // Las historias del jugador también suben su `ver`: se leen después de él.
+    const c = await cargarJugador(db, pid, { historias: true });
+    if (!c) return false;
+    const { historias } = c;
+    const t = c.cards.find((x) => x.id === card.id);
+    if (!t || !activaHoy(t, hoy)) return false;
+    if (c.reds.some((r) => r.card_id === t.id && r.tier === tier)) return false;
+    if (historias.some((h) => h.player_id === pid && h.visit_date === hoy)) return false;
+    const vigentes = c.stamps.filter((s) => s.card_id === t.id && !s.voided_at);
+    if (vigentes.length < tier) return false;
+    if (tier === 5 && vigentes.filter((s) => s.kind === 'comida').length < MIN_SELLOS_COMIDA) return false;
+
+    const sec = (c.p.sec ?? 0) + 1;
+    const cambios = { sec };
+    const ops = [{
+      poner: {
+        ...K.canje(pid, sec), id: pid * ID_SELLO + sec, card_id: t.id, player_id: pid, tier,
+        visit_date: hoy, staff_id: staffId, created_at: ahoraIso,
+      },
+      si: 'nuevo',
+    }];
+    if (tier === 5) {
+      ops.push({ poner: { ...t, completed_at: ahoraIso } });
+      cambios.tarjetas_completas = (c.p.tarjetas_completas ?? 0) + 1;
+      if (!c.cards.some((x) => x.id !== t.id && activaHoy(x, hoy))) {
+        const seq = Math.max(...c.cards.map((x) => x.seq)) + 1;
+        ops.push({ poner: nuevaTarjeta(pid, seq, ahoraIso, vencimientoTarjeta(hoy, fin), staffId), si: 'nuevo' });
+      }
+    }
+    await db.mesa.escribir([opJugador(c.p, cambios), ...ops]);
+    return true;
+  });
 }
 
 // ── Historias ──────────────────────────────────────────────────────────────
 
 export async function hayHistoriaHoy(db, playerId, hoy) {
-  const f = await db
-    .prepare('SELECT 1 AS si FROM stories WHERE player_id = ? AND visit_date = ? LIMIT 1')
-    .bind(playerId, hoy)
-    .first();
-  return Boolean(f);
+  return (await db.mesa.consultar('HISTORIAS')).some((h) => h.player_id === playerId && h.visit_date === hoy);
 }
 
 /** ¿Ya hubo historia esta semana para esa cuenta de IG o ese jugador? */
 export async function hayHistoriaSemana(db, { ig, playerId, weekStart }) {
-  const f = await db
-    .prepare(
-      `SELECT 1 AS si FROM stories
-        WHERE week_start = ?1 AND ((?2 IS NOT NULL AND ig = ?2) OR (?3 IS NOT NULL AND player_id = ?3))
-        LIMIT 1`,
-    )
-    .bind(weekStart, ig ?? null, playerId ?? null)
-    .first();
-  return Boolean(f);
+  const claves = [];
+  if (ig) claves.push(guardaSemanaIg(weekStart, ig));
+  if (playerId != null) claves.push(guardaSemanaJugador(weekStart, playerId));
+  return claves.length > 0 && (await db.mesa.leerVarios(claves)).length > 0;
 }
 
-/** ¿La estación tuvo premio de historia desde `desdeIso`? Compara por clave canónica. */
+/** ¿La estación tuvo premio de historia después de `desdeIso`? Compara por clave canónica. */
 export async function hayHistoriaEstacion(db, station, desdeIso) {
-  const f = await db
-    .prepare('SELECT 1 AS si FROM stories WHERE station_key = ? AND created_at > ? LIMIT 1')
-    .bind(claveEstacion(station), desdeIso)
-    .first();
-  return Boolean(f);
+  const e = await db.mesa.leer('ESTACION', claveEstacion(station));
+  return Boolean(e && e.ultimo > desdeIso);
 }
 
 /**
  * Registra la historia SOLO si siguen valiendo las reglas 3, 4 y 6: la cuenta no tiene
- * historia esta semana, el jugador no canjeó premio del Pase hoy y, salvo `force`, la
- * estación no tuvo premio desde `desdeIso`. Todo en el mismo INSERT (atómico).
- * Devuelve el id, o null si alguna regla dejó de cumplirse.
+ * historia esta semana (guardas en UNICO), el jugador no canjeó premio del Pase hoy (con su
+ * `ver`) y, salvo `force`, la estación no tuvo premio desde `desdeIso` (con el `ver` de la
+ * estación). Devuelve el id, o null si alguna regla dejó de cumplirse.
  */
 export async function crearHistoria(db, h) {
-  const fila = await db
-    .prepare(
-      `INSERT INTO stories (player_id, ig, week_start, visit_date, station, station_key, with_drink, first_visit,
-                            expires_on, staff_id, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
-        WHERE NOT EXISTS (
-                SELECT 1 FROM stories
-                 WHERE week_start = ?3 AND ((?2 IS NOT NULL AND ig = ?2) OR (?1 IS NOT NULL AND player_id = ?1)))
-          AND (?1 IS NULL OR NOT EXISTS (SELECT 1 FROM redemptions WHERE player_id = ?1 AND visit_date = ?4))
-          AND (?12 = 1 OR NOT EXISTS (SELECT 1 FROM stories WHERE station_key = ?6 AND created_at > ?13))
-       RETURNING id`,
-    )
-    .bind(
-      h.playerId, h.ig, h.weekStart, h.visitDate, h.station, claveEstacion(h.station),
-      h.withDrink ? 1 : 0, h.firstVisit ? 1 : 0, h.expiresOn, h.staffId, h.ahoraIso,
-      h.force ? 1 : 0, h.desdeEstacionIso,
-    )
-    .first();
-  return fila ? fila.id : null;
+  const clave = claveEstacion(h.station);
+  return conReintentos(async () => {
+    const [est, c] = await Promise.all([
+      db.mesa.leer('ESTACION', clave),
+      h.playerId != null ? cargarJugador(db, h.playerId) : null,
+    ]);
+    if (!h.force && est && est.ultimo > h.desdeEstacionIso) return null;
+    if (h.playerId != null && (!c || c.reds.some((r) => r.visit_date === h.visitDate))) return null;
+
+    const { n: id, op } = await contador(db, 'historia');
+    const fila = {
+      ...K.historia(id), id, player_id: h.playerId ?? null, ig: h.ig ?? null, week_start: h.weekStart,
+      visit_date: h.visitDate, station: h.station, station_key: clave, with_drink: h.withDrink ? 1 : 0,
+      first_visit: h.firstVisit ? 1 : 0, expires_on: h.expiresOn, used_at: null, used_by: null,
+      staff_id: h.staffId, created_at: h.ahoraIso, ver: 1,
+    };
+    const ultimo = est && est.ultimo > h.ahoraIso ? est.ultimo : h.ahoraIso;
+    const ops = [
+      op,
+      { poner: fila, si: 'nuevo' },
+      { poner: { ...K.estacion(clave), ultimo, ver: (est?.ver ?? 0) + 1 }, si: est ? { ver: est.ver } : 'nuevo' },
+    ];
+    const guardas = [];
+    if (fila.ig) guardas.push(agregar(ops, { poner: { ...guardaSemanaIg(h.weekStart, fila.ig), id }, si: 'nuevo' }));
+    if (c) {
+      guardas.push(agregar(ops, { poner: { ...guardaSemanaJugador(h.weekStart, h.playerId), id }, si: 'nuevo' }));
+      ops.push(opJugador(c.p));
+    }
+    try {
+      await db.mesa.escribir(ops);
+    } catch (err) {
+      if (err instanceof Conflicto && err.fallos.some((i) => guardas.includes(i))) return null;
+      throw err;
+    }
+    return id;
+  });
 }
 
-const SELECT_HISTORIA = `
-  SELECT h.*, p.name AS player_name, p.code AS player_code,
-         s.initials AS staff_initials, u.initials AS used_by_initials
-    FROM stories h
-    LEFT JOIN players p ON p.id = h.player_id
-    LEFT JOIN staff s ON s.id = h.staff_id
-    LEFT JOIN staff u ON u.id = h.used_by`;
+/** Agrega a cada historia el nombre y código del jugador y las iniciales de quien la registró/usó. */
+async function conNombres(db, historias) {
+  const ids = [...new Set(historias.map((h) => h.player_id).filter((x) => x != null))];
+  const [jugadores, iniciales] = await Promise.all([
+    ids.length ? db.mesa.leerVarios(ids.map(K.jugador)) : [],
+    inicialesDelStaff(db),
+  ]);
+  const porId = new Map(jugadores.map((p) => [p.id, p]));
+  return historias.map((h) => ({
+    ...h,
+    player_name: porId.get(h.player_id)?.name ?? null,
+    player_code: porId.get(h.player_id)?.code ?? null,
+    staff_initials: iniciales.get(h.staff_id) ?? null,
+    used_by_initials: iniciales.get(h.used_by) ?? null,
+  }));
+}
 
 export async function historiaPorId(db, id) {
-  return db.prepare(`${SELECT_HISTORIA} WHERE h.id = ?`).bind(id).first();
+  const h = await db.mesa.leer('HISTORIAS', pad(id, 8));
+  return h ? (await conNombres(db, [h]))[0] : null;
 }
 
 export async function historiasEntre(db, desde, hasta) {
-  return (
-    await db
-      .prepare(`${SELECT_HISTORIA} WHERE h.visit_date BETWEEN ? AND ? ORDER BY h.created_at DESC, h.id DESC`)
-      .bind(desde, hasta)
-      .all()
-  ).results;
+  const filas = (await db.mesa.consultar('HISTORIAS'))
+    .filter((h) => h.visit_date >= desde && h.visit_date <= hasta)
+    .sort((a, b) => textoAsc(b.created_at, a.created_at) || b.id - a.id);
+  return conNombres(db, filas);
 }
 
 export async function marcarHistoriaUsada(db, { id, staffId, ahoraIso }) {
-  await db
-    .prepare('UPDATE stories SET used_at = ?, used_by = ? WHERE id = ? AND used_at IS NULL')
-    .bind(ahoraIso, staffId, id)
-    .run();
+  await conReintentos(async () => {
+    const h = await db.mesa.leer('HISTORIAS', pad(id, 8));
+    if (!h || h.used_at) return;
+    await db.mesa.escribir([{ poner: { ...h, used_at: ahoraIso, used_by: staffId, ver: h.ver + 1 }, si: { ver: h.ver } }]);
+  });
 }
 
 export function vistaHistoria(h, hoy) {
@@ -518,65 +745,49 @@ export function vistaHistoria(h, hoy) {
 
 // ── Ranking ────────────────────────────────────────────────────────────────
 
-/** Ranking completo de la temporada: sellos no anulados por jugador. */
+/** Ranking completo de la temporada: sellos no anulados por jugador (una sola consulta). */
 export async function ranking(db, { inicio, fin }) {
-  const { results } = await db
-    .prepare(
-      `SELECT p.id, p.code, p.name, p.ig, p.is_minor,
-              COUNT(s.id) AS stamps, MAX(s.created_at) AS reached_at,
-              (SELECT COUNT(*) FROM cards c WHERE c.player_id = p.id AND c.completed_at IS NOT NULL) AS cards_completed
-         FROM stamps s JOIN players p ON p.id = s.player_id
-        WHERE s.voided_at IS NULL AND s.visit_date BETWEEN ? AND ? AND p.deleted_at IS NULL
-        GROUP BY p.id`,
-    )
-    .bind(inicio, fin)
-    .all();
-  return ordenarRanking(
-    results.map((r) => ({
-      playerId: r.id,
-      code: r.code,
-      name: r.name,
-      alias: aliasPublico(r),
-      stamps: r.stamps,
-      cardsCompleted: r.cards_completed,
-      reachedAt: r.reached_at,
-    })),
-  );
+  const filas = [];
+  for (const p of await db.mesa.consultar('JUGADORES')) {
+    if (p.deleted_at) continue;
+    let stamps = 0;
+    let reachedAt = '';
+    for (const [fecha, [n, ultimo]] of Object.entries(p.visitas || {})) {
+      if (fecha < inicio || fecha > fin) continue;
+      stamps += n;
+      if (ultimo > reachedAt) reachedAt = ultimo;
+    }
+    if (!stamps) continue;
+    filas.push({
+      playerId: p.id,
+      code: p.code,
+      name: p.name,
+      alias: aliasPublico(p),
+      stamps,
+      cardsCompleted: p.tarjetas_completas ?? 0,
+      reachedAt,
+    });
+  }
+  return ordenarRanking(filas);
 }
 
 // ── Detalle del jugador ────────────────────────────────────────────────────
 
 /** Todo lo que el staff (y, filtrado, la consulta pública) necesita de un jugador. */
 export async function detalleJugador(db, playerId, { hoy, inicio, fin }) {
-  const jugador = await jugadorPorId(db, playerId);
-  if (!jugador) return null;
-  const autorizo = jugador.consent_by && (await staffPorId(db, jugador.consent_by));
-  const [cardsRes, stampsRes, redRes, storiesRes, rank] = await Promise.all([
-    db.prepare('SELECT * FROM cards WHERE player_id = ? ORDER BY seq').bind(playerId).all(),
-    db
-      .prepare(
-        `SELECT s.*, c.seq AS card_seq, st.initials AS staff_initials, v.initials AS voided_by_initials
-           FROM stamps s JOIN cards c ON c.id = s.card_id
-           LEFT JOIN staff st ON st.id = s.staff_id LEFT JOIN staff v ON v.id = s.voided_by
-          WHERE s.player_id = ? ORDER BY s.id`,
-      )
-      .bind(playerId)
-      .all(),
-    db
-      .prepare(
-        `SELECT r.*, c.seq AS card_seq, st.initials AS staff_initials
-           FROM redemptions r JOIN cards c ON c.id = r.card_id LEFT JOIN staff st ON st.id = r.staff_id
-          WHERE r.player_id = ? ORDER BY r.id`,
-      )
-      .bind(playerId)
-      .all(),
-    db.prepare(`${SELECT_HISTORIA} WHERE h.player_id = ? ORDER BY h.id DESC`).bind(playerId).all(),
+  const c = await cargarJugador(db, playerId);
+  if (!c || c.p.deleted_at) return null;
+  const jugador = c.p;
+  const [iniciales, todas, rank] = await Promise.all([
+    inicialesDelStaff(db),
+    db.mesa.consultar('HISTORIAS'),
     ranking(db, { inicio, fin }),
   ]);
-  const cards = cardsRes.results;
-  const stamps = stampsRes.results;
-  const redemptions = redRes.results;
-  const stories = storiesRes.results;
+  const cards = c.cards;
+  const seqDe = new Map(cards.map((t) => [t.id, t.seq]));
+  const stamps = c.stamps;
+  const redemptions = c.reds;
+  const stories = (await conNombres(db, todas.filter((h) => h.player_id === playerId))).sort((a, b) => b.id - a.id);
 
   const vistaDe = (card) =>
     vistaTarjeta(
@@ -586,37 +797,37 @@ export async function detalleJugador(db, playerId, { hoy, inicio, fin }) {
       hoy,
       fin,
     );
-  const activa = cards.filter((c) => estadoTarjeta(c, hoy, fin) === 'activa').pop() || null;
+  const activa = cards.filter((t) => estadoTarjeta(t, hoy, fin) === 'activa').pop() || null;
   const ultima = cards[cards.length - 1] || null;
   const enRanking = rank.find((r) => r.playerId === playerId);
   const sellosDeHoy = stamps.filter((s) => s.visit_date === hoy && !s.voided_at).length;
 
   return {
     jugador,
-    player: { ...vistaJugador(jugador), consentBy: autorizo ? autorizo.initials : null },
+    player: { ...vistaJugador(jugador), consentBy: jugador.consent_by ? iniciales.get(jugador.consent_by) ?? null : null },
     card: activa ? vistaDe(activa) : null,
     // Tarjeta a mostrar al cliente: la activa o, si no hay, la última (vencida/completada).
     currentCard: activa ? vistaDe(activa) : ultima ? vistaDe(ultima) : null,
-    cards: cards.map((c) => {
-      const v = vistaDe(c);
+    cards: cards.map((t) => {
+      const v = vistaDe(t);
       return {
-        id: c.id, seq: c.seq, issuedAt: c.issued_at, expiresAt: v.expiresAt, completedAt: c.completed_at,
+        id: t.id, seq: t.seq, issuedAt: t.issued_at, expiresAt: v.expiresAt, completedAt: t.completed_at,
         status: v.status, total: v.total, horas: v.horas, comida: v.comida, prize3: v.prize3, prize5: v.prize5,
       };
     }),
     stamps: stamps.map((s) => ({
-      id: s.id, cardId: s.card_id, cardSeq: s.card_seq, kind: s.kind, visitDate: s.visit_date,
-      createdAt: s.created_at, staff: s.staff_initials, staffId: s.staff_id,
-      voidedAt: s.voided_at, voidReason: s.void_reason, voidedBy: s.voided_by_initials ?? null,
+      id: s.id, cardId: s.card_id, cardSeq: seqDe.get(s.card_id), kind: s.kind, visitDate: s.visit_date,
+      createdAt: s.created_at, staff: iniciales.get(s.staff_id) ?? null, staffId: s.staff_id,
+      voidedAt: s.voided_at, voidReason: s.void_reason, voidedBy: iniciales.get(s.voided_by) ?? null,
     })),
     redemptions: redemptions.map((r) => ({
-      id: r.id, cardId: r.card_id, cardSeq: r.card_seq, tier: r.tier, visitDate: r.visit_date,
-      createdAt: r.created_at, staff: r.staff_initials,
+      id: r.id, cardId: r.card_id, cardSeq: seqDe.get(r.card_id), tier: r.tier, visitDate: r.visit_date,
+      createdAt: r.created_at, staff: iniciales.get(r.staff_id) ?? null,
     })),
     stories: stories.map((h) => vistaHistoria(h, hoy)),
     season: {
       stamps: enRanking ? enRanking.stamps : 0,
-      cardsCompleted: cards.filter((c) => c.completed_at).length,
+      cardsCompleted: cards.filter((t) => t.completed_at).length,
       rank: enRanking ? enRanking.pos : null,
     },
     today: {
@@ -632,31 +843,31 @@ export async function detalleJugador(db, playerId, { hoy, inicio, fin }) {
 
 // ── Métricas ───────────────────────────────────────────────────────────────
 
-/** Métricas de la semana que empieza en `lunes` (lunes a domingo, Bogotá). */
+/** Métricas de la semana que empieza en `lunes` (lunes a domingo, Bogotá). Lee toda la tabla. */
 export async function metricasSemana(db, lunes) {
   const domingo = sumarDias(lunes, 6);
   const desdeUtc = inicioDiaBogotaUtc(lunes);
   const hastaUtc = inicioDiaBogotaUtc(sumarDias(lunes, 7));
-  const f = await db
-    .prepare(
-      `SELECT
-        (SELECT COUNT(*) FROM stories WHERE visit_date BETWEEN ?1 AND ?2) AS historias,
-        (SELECT COUNT(*) FROM stories WHERE visit_date BETWEEN ?1 AND ?2 AND first_visit = 1) AS clientes_nuevos,
-        (SELECT COUNT(*) FROM stories WHERE visit_date BETWEEN ?1 AND ?2 AND used_at IS NOT NULL) AS horas_usadas,
-        (SELECT COUNT(*) FROM stories WHERE visit_date BETWEEN ?1 AND ?2 AND with_drink = 1) AS bebidas,
-        (SELECT COUNT(DISTINCT player_id) FROM stamps
-          WHERE voided_at IS NULL AND visit_date BETWEEN ?1 AND ?2) AS jugadores,
-        (SELECT COUNT(*) FROM (SELECT DISTINCT player_id, visit_date FROM stamps
-          WHERE voided_at IS NULL AND visit_date BETWEEN ?1 AND ?2)) AS visitas,
-        (SELECT COUNT(*) FROM stamps WHERE voided_at IS NULL AND kind = 'horas' AND visit_date BETWEEN ?1 AND ?2) AS sellos_horas,
-        (SELECT COUNT(*) FROM stamps WHERE voided_at IS NULL AND kind = 'comida' AND visit_date BETWEEN ?1 AND ?2) AS sellos_comida,
-        (SELECT COUNT(*) FROM redemptions WHERE tier = 3 AND visit_date BETWEEN ?1 AND ?2) AS premios3,
-        (SELECT COUNT(*) FROM redemptions WHERE tier = 5 AND visit_date BETWEEN ?1 AND ?2) AS premios5,
-        (SELECT COUNT(*) FROM cards WHERE issued_at >= ?3 AND issued_at < ?4) AS tarjetas_entregadas,
-        (SELECT COUNT(*) FROM cards WHERE completed_at >= ?3 AND completed_at < ?4) AS tarjetas_completadas`,
-    )
-    .bind(lunes, domingo, desdeUtc, hastaUtc)
-    .first();
+  const enSemana = (x) => x.visit_date >= lunes && x.visit_date <= domingo;
+  const todo = await db.mesa.recorrer();
+  const historias = todo.filter((x) => x.pk === 'HISTORIAS' && enSemana(x));
+  const sellos = todo.filter((x) => x.pk.startsWith('J#') && x.sk.startsWith('S#') && !x.voided_at && enSemana(x));
+  const canjes = todo.filter((x) => x.pk.startsWith('J#') && x.sk.startsWith('C#') && enSemana(x));
+  const tarjetas = todo.filter((x) => x.pk.startsWith('J#') && x.sk.startsWith('T#'));
+  const f = {
+    historias: historias.length,
+    clientes_nuevos: historias.filter((h) => h.first_visit).length,
+    horas_usadas: historias.filter((h) => h.used_at != null).length,
+    bebidas: historias.filter((h) => h.with_drink).length,
+    jugadores: new Set(sellos.map((s) => s.player_id)).size,
+    visitas: new Set(sellos.map((s) => `${s.player_id}|${s.visit_date}`)).size,
+    sellos_horas: sellos.filter((s) => s.kind === 'horas').length,
+    sellos_comida: sellos.filter((s) => s.kind === 'comida').length,
+    premios3: canjes.filter((r) => r.tier === 3).length,
+    premios5: canjes.filter((r) => r.tier === 5).length,
+    tarjetas_entregadas: tarjetas.filter((t) => t.issued_at >= desdeUtc && t.issued_at < hastaUtc).length,
+    tarjetas_completadas: tarjetas.filter((t) => t.completed_at && t.completed_at >= desdeUtc && t.completed_at < hastaUtc).length,
+  };
   return {
     semana: lunes,
     hasta: domingo,

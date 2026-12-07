@@ -1,5 +1,6 @@
 // API del Pase VOID: recibe una Request y devuelve una Response. No sabe de AWS:
-// la corre infra/base.mjs (Lambda en producción, infra/local.mjs en tu computador).
+// la corre infra/lambda.mjs (con DynamoDB) o infra/local.mjs (con la tabla en memoria).
+// env.DB es { mesa, cupos } (api/mesa.js); env.alGuardar anota líneas para el registro.
 
 import {
   claseDeAparato,
@@ -222,7 +223,9 @@ async function postSetup(ctx) {
   }
   const datos = validarEmpleado(body, { role: 'admin' });
   const { hash, salt } = await hashPin(datos.pin);
-  const creado = await db.crearStaff(ctx.db, { ...datos, hash, salt, ahoraIso: new Date().toISOString() });
+  // `primero`: si otra persona terminó la configuración al mismo tiempo, esta no crea otro admin.
+  const creado = await db.crearStaff(ctx.db, { ...datos, hash, salt, ahoraIso: new Date().toISOString(), primero: true });
+  if (!creado) throw new HttpError(409, 'El sistema ya tiene empleados. Ingresa con tus iniciales y tu PIN.');
   return json({ staff: db.vistaStaff(creado) }, 201, await abrirSesion(ctx, creado.id));
 }
 
@@ -373,8 +376,8 @@ async function patchJugador(ctx) {
 
 /**
  * Deja constancia del borrado fuera de la base, para repetirlo si se restaura una copia vieja
- * (docs/pase-void.md). Sin datos personales. Se anota antes de borrar: infra/base.mjs solo lo
- * escribe si el borrado quedó guardado.
+ * (docs/pase-void.md). Sin datos personales. Se anota antes de borrar: infra/lambda.mjs solo lo
+ * escribe si la respuesta salió bien.
  */
 function anotarBorrado(ctx, tipo, cual = {}) {
   ctx.env.alGuardar({ evento: 'borrado', tipo, ...cual, fecha: ctx.ahoraIso, empleado: ctx.staff.id });
@@ -451,8 +454,8 @@ async function postSellos(ctx) {
   });
   const conteo = contarSellos(await db.sellosDeTarjeta(ctx.db, card.id));
   exigir(evaluarSellos({ kind, count, sellosHoy, tarjeta: conteo }));
-  // La validación de arriba da el mensaje claro; la que cuenta es la del INSERT
-  // condicionado, que es atómica (dos cajas a la vez no pueden pasarse del límite).
+  // La validación de arriba da el mensaje claro; la que cuenta es la de db.insertarSellos,
+  // que se repite sobre lo último guardado (dos cajas a la vez no pueden pasarse del límite).
   const puestos = await db.insertarSellos(ctx.db, {
     cardId: card.id, playerId, kind, count, hoy: ctx.hoy, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso,
   });
@@ -579,7 +582,7 @@ async function postHistoria(ctx) {
     });
   exigir(await evaluar());
   const withDrink = booleano(body.withDrink);
-  // El INSERT vuelve a exigir las reglas de semana, canje del día y estación (atómico).
+  // db.crearHistoria vuelve a exigir las reglas de semana, canje del día y estación (atómico).
   const id = await db.crearHistoria(ctx.db, {
     playerId: jugador?.id ?? null,
     ig,

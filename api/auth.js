@@ -4,10 +4,11 @@
 // Límite de intentos ("device cookies" de OWASP): quien entra bien deja marcado ese aparato.
 // Los aparatos conocidos tienen sus propios contadores, así que los fallos de un desconocido
 // (aunque esté en el mismo wifi y sepa las iniciales) nunca dejan a la caja sin ingreso.
-// Cada intento se RESERVA antes de calcular el PBKDF2, con un solo INSERT condicionado
-// (atómico en SQLite): las peticiones en paralelo no pueden saltarse el límite.
+// Cada intento se RESERVA antes de calcular el PBKDF2, con una escritura condicionada (ver
+// reservarIntento): las peticiones en paralelo no pueden saltarse el límite.
 
 import { HttpError } from './http.js';
+import { conReintentos } from './mesa.js';
 import { claveIniciales } from './reglas.js';
 
 const ITERACIONES = 100000; // no cambiar: los PIN guardados dependen de este número
@@ -140,16 +141,20 @@ export function ipDe(request) {
 }
 
 // ── Sesiones (solo se guarda el SHA-256 del token) ───────────────────
+// SESION / <hash>: { staff_id, expires_at, ttl }. DynamoDB borra solo las vencidas (`ttl`, en
+// segundos) aunque puede tardar; por eso al leer también se compara expires_at.
+
+const segundos = (ms) => Math.floor(ms / 1000);
 
 export async function crearSesion(db, staffId) {
   const token = tokenAleatorio();
-  const ahora = Date.now();
-  await db.batch([
-    db.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(new Date(ahora).toISOString()),
-    db
-      .prepare('INSERT INTO sessions (token_hash, staff_id, expires_at) VALUES (?, ?, ?)')
-      .bind(await sha256Hex(token), staffId, new Date(ahora + DURACION_SESION_S * 1000).toISOString()),
-  ]);
+  const vence = Date.now() + DURACION_SESION_S * 1000;
+  await db.mesa.escribir([{
+    poner: {
+      pk: 'SESION', sk: await sha256Hex(token), staff_id: staffId,
+      expires_at: new Date(vence).toISOString(), ttl: segundos(vence),
+    },
+  }]);
   return token;
 }
 
@@ -157,22 +162,20 @@ export async function crearSesion(db, staffId) {
 export async function staffDeSesion(db, request) {
   const token = leerCookie(request);
   if (!token) return null;
-  return db
-    .prepare(
-      `SELECT s.id, s.name, s.initials, s.role
-         FROM sessions x JOIN staff s ON s.id = x.staff_id
-        WHERE x.token_hash = ? AND x.expires_at > ? AND s.active = 1`,
-    )
-    .bind(await sha256Hex(token), new Date().toISOString())
-    .first();
+  const sesion = await db.mesa.leer('SESION', await sha256Hex(token));
+  if (!sesion || sesion.expires_at <= new Date().toISOString()) return null;
+  const s = await db.mesa.leer('STAFF', String(sesion.staff_id).padStart(6, '0'));
+  if (!s?.active) return null;
+  return { id: s.id, name: s.name, initials: s.initials, role: s.role };
 }
 
 export async function cerrarSesion(db, request) {
   const token = leerCookie(request);
-  if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256Hex(token)).run();
+  if (token) await db.mesa.escribir([{ borrar: { pk: 'SESION', sk: await sha256Hex(token) } }]);
 }
 
 // ── Aparatos conocidos ─────────────────────────────────────────────────────
+// APARATO / <hash>#<empleado>: { token_hash, staff_id, last_at, ttl }.
 
 /** Hash de la cookie del aparato, o null si no trae. */
 export async function hashEquipo(request) {
@@ -184,40 +187,39 @@ export async function hashEquipo(request) {
 export async function claseDeAparato(db, request, cuenta) {
   const equipo = await hashEquipo(request);
   if (!equipo) return { clase: 'nuevo', equipo: null };
-  const { results } = await db
-    .prepare(
-      `SELECT s.initials FROM staff_devices d JOIN staff s ON s.id = d.staff_id
-        WHERE d.token_hash = ? AND d.last_at > ? AND s.active = 1`,
-    )
-    .bind(equipo, new Date(Date.now() - DIAS_EQUIPO * DIA).toISOString())
-    .all();
-  if (!results.length) return { clase: 'nuevo', equipo: null };
-  return { clase: results.some((s) => claveIniciales(s.initials) === cuenta) ? 'propio' : 'equipo', equipo };
+  const limite = new Date(Date.now() - DIAS_EQUIPO * DIA).toISOString();
+  const [marcas, staff] = await Promise.all([db.mesa.consultar('APARATO', `${equipo}#`), db.mesa.consultar('STAFF')]);
+  const activos = new Map(staff.filter((s) => s.active).map((s) => [s.id, s.initials]));
+  const iniciales = marcas.filter((d) => d.last_at > limite && activos.has(d.staff_id)).map((d) => activos.get(d.staff_id));
+  if (!iniciales.length) return { clase: 'nuevo', equipo: null };
+  return { clase: iniciales.some((i) => claveIniciales(i) === cuenta) ? 'propio' : 'equipo', equipo };
 }
 
 /**
  * Marca el aparato como conocido para ese empleado y devuelve la cookie. Solo se reutiliza un
- * token que ya era conocido: el navegador nunca elige el suyo.
+ * token que ya era conocido: el navegador nunca elige el suyo. Cada persona conserva sus
+ * MAX_EQUIPOS aparatos más recientes; los que no se usan hace DIAS_EQUIPO se olvidan.
  */
 export async function recordarEquipo(db, request, staffId, conocido) {
   const token = conocido ? leerCookie(request, COOKIE_EQUIPO) : tokenAleatorio();
   const ahora = Date.now();
-  await db.batch([
-    db.prepare('DELETE FROM staff_devices WHERE last_at < ?').bind(new Date(ahora - DIAS_EQUIPO * DIA).toISOString()),
-    db
-      .prepare('INSERT OR REPLACE INTO staff_devices (token_hash, staff_id, last_at) VALUES (?, ?, ?)')
-      .bind(await sha256Hex(token), staffId, new Date(ahora).toISOString()),
-    db
-      .prepare(
-        `DELETE FROM staff_devices WHERE staff_id = ?1 AND token_hash NOT IN
-           (SELECT token_hash FROM staff_devices WHERE staff_id = ?1 ORDER BY last_at DESC LIMIT ?2)`,
-      )
-      .bind(staffId, MAX_EQUIPOS),
-  ]);
+  const hash = await sha256Hex(token);
+  const marca = {
+    pk: 'APARATO', sk: `${hash}#${String(staffId).padStart(6, '0')}`, token_hash: hash, staff_id: staffId,
+    last_at: new Date(ahora).toISOString(), ttl: segundos(ahora + DIAS_EQUIPO * DIA),
+  };
+  const limite = new Date(ahora - DIAS_EQUIPO * DIA).toISOString();
+  const otras = (await db.mesa.consultar('APARATO')).filter((d) => d.sk !== marca.sk);
+  const viejas = otras.filter((d) => d.last_at < limite);
+  const suyas = otras.filter((d) => d.staff_id === staffId && d.last_at >= limite).sort((a, b) => (a.last_at < b.last_at ? 1 : -1));
+  const sobran = [...viejas, ...suyas.slice(MAX_EQUIPOS - 1)].slice(0, 99);
+  await db.mesa.escribir([{ poner: marca }, ...sobran.map((d) => ({ borrar: { pk: d.pk, sk: d.sk } }))]);
   return cookieEquipo(token);
 }
 
 // ── Límite de intentos ─────────────────────────────────────────────────────
+// INTENTO / <fecha>#<azar>: { kind, ip, device, account, at, ttl }. Todas las reservas pasan
+// por el contador `intentos` (su `ver`): dos intentos a la vez no pueden saltarse un tope.
 
 /**
  * Reserva un intento ANTES de verificar el PIN y devuelve su id. La reserva queda como fallo
@@ -225,27 +227,32 @@ export async function recordarEquipo(db, request, staffId, conocido) {
  * de esa clase de aparato ya se llenó.
  */
 export async function reservarIntento(db, { clase, equipo, cuenta, ip }) {
-  const ahora = Date.now();
-  const iso = (ms) => new Date(ms).toISOString();
-  const valorDe = { ip, device: equipo, account: cuenta };
-  const condiciones = [];
-  const valores = [clase, ip, equipo, cuenta, iso(ahora)];
-  for (const [columnas, max, ventana] of TOPES[clase]) {
-    const filtro = columnas.map((c) => ` AND ${c} = ?`).join('');
-    condiciones.push(`(SELECT COUNT(*) FROM login_attempts WHERE kind = ? AND at > ?${filtro}) < ?`);
-    valores.push(clase, iso(ahora - ventana), ...columnas.map((c) => valorDe[c]), max);
-  }
-  const res = await db.batch([
-    db.prepare('DELETE FROM login_attempts WHERE at < ?').bind(iso(ahora - DIA)),
-    db
-      .prepare(
-        `INSERT INTO login_attempts (kind, ip, device, account, at)
-         SELECT ?, ?, ?, ?, ? WHERE ${condiciones.join(' AND ')} RETURNING rowid AS id`,
-      )
-      .bind(...valores),
-  ]);
-  const reserva = res[1].results[0];
-  if (reserva) return reserva.id;
+  const reservado = await conReintentos(async () => {
+    const ahora = Date.now();
+    const iso = (ms) => new Date(ms).toISOString();
+    // El contador primero y los intentos después: si alguien reserva entre las dos lecturas, el
+    // `ver` leído ya es viejo y esta reserva se repite.
+    const cont = await db.mesa.leer('CONTADOR', 'intentos');
+    const intentos = await db.mesa.consultar('INTENTO');
+    const recientes = intentos.filter((x) => x.kind === clase && x.at > iso(ahora - DIA));
+    const valorDe = { ip, device: equipo, account: cuenta };
+    for (const [campos, max, ventana] of TOPES[clase]) {
+      const desde = iso(ahora - ventana);
+      const n = recientes.filter((x) => x.at > desde && campos.every((c) => x[c] === valorDe[c])).length;
+      if (n >= max) return null;
+    }
+    const at = iso(ahora);
+    const sk = `${at}#${tokenAleatorio().slice(0, 8)}`;
+    // Los de hace más de un día ya no cuentan: se borran aquí (pocos) y DynamoDB borra el resto (ttl).
+    const viejos = intentos.filter((x) => x.at < iso(ahora - DIA)).slice(0, 90);
+    await db.mesa.escribir([
+      { poner: { pk: 'CONTADOR', sk: 'intentos', ver: (cont?.ver ?? 0) + 1 }, si: cont ? { ver: cont.ver } : 'nuevo' },
+      { poner: { pk: 'INTENTO', sk, kind: clase, ip, device: equipo, account: cuenta, at, ttl: segundos(ahora + DIA) }, si: 'nuevo' },
+      ...viejos.map((x) => ({ borrar: { pk: x.pk, sk: x.sk } })),
+    ]);
+    return sk;
+  });
+  if (reservado) return reservado;
   console.warn(`Pase VOID: ingreso frenado por demasiados intentos fallidos (aparato ${clase}).`);
   throw new HttpError(
     429,
@@ -260,25 +267,24 @@ export async function reservarIntento(db, { clase, equipo, cuenta, ip }) {
  * así nadie puede alternar su propio PIN con intentos sobre la cuenta de otra persona.
  */
 export async function liberarIntento(db, id) {
-  await db.prepare('DELETE FROM login_attempts WHERE rowid = ?').bind(id).run();
+  await db.mesa.escribir([{ borrar: { pk: 'INTENTO', sk: id } }]);
 }
 
 // ── Límite de uso genérico (consulta pública) ──────────────────────────────
 
 /**
- * Consume un cupo del balde `bucket`: máximo `max` usos por `ventanaMs`.
- * Atómico (un INSERT condicionado). Devuelve true si había cupo.
+ * Consume un cupo del balde `bucket`: máximo `max` usos por `ventanaMs`. Vive en la memoria
+ * de esta instancia (db.cupos): es temporal y así una consulta pública nunca escribe en la base.
+ * Devuelve true si había cupo.
  */
 export async function consumirCupo(db, bucket, max, ventanaMs) {
   const ahora = Date.now();
-  const res = await db.batch([
-    db.prepare('DELETE FROM rate_hits WHERE at < ?').bind(new Date(ahora - 24 * 60 * 60 * 1000).toISOString()),
-    db
-      .prepare(
-        `INSERT INTO rate_hits (bucket, at)
-         SELECT ?1, ?2 WHERE (SELECT COUNT(*) FROM rate_hits WHERE bucket = ?1 AND at > ?3) < ?4`,
-      )
-      .bind(bucket, new Date(ahora).toISOString(), new Date(ahora - ventanaMs).toISOString(), max),
-  ]);
-  return res[1].meta.changes === 1;
+  const usos = (db.cupos.get(bucket) || []).filter((t) => t > ahora - ventanaMs);
+  const hay = usos.length < max;
+  if (hay) usos.push(ahora);
+  db.cupos.set(bucket, usos);
+  if (db.cupos.size > 5000) {
+    for (const [k, v] of db.cupos) if (!v.some((t) => t > ahora - 24 * 60 * 60 * 1000)) db.cupos.delete(k);
+  }
+  return hay;
 }

@@ -1,8 +1,6 @@
 // Pruebas de la lógica pura del Pase VOID. Correr con: npm test
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -48,7 +46,9 @@ import {
   vistaTarjeta,
 } from '../api/reglas.js';
 import { hashPin, redDeIp } from '../api/auth.js';
-import { crearInstancia } from '../infra/base.mjs';
+import { K } from '../api/db.js';
+import { MesaMemoria } from '../api/mesa.js';
+import worker from '../api/worker.js';
 
 describe('fechas en Bogotá', () => {
   test('el día cambia a las 7 p. m. UTC−5 = 00:00 UTC', () => {
@@ -512,65 +512,63 @@ describe('ranking y métricas', () => {
   });
 });
 
-// ── Base de datos: migración de una base vieja y borrado ───────────────────
+// ── Base de datos: datos de antes (iniciales repetidas, PIN débiles) y borrado ──
 
-describe('base creada antes del ingreso con iniciales', () => {
-  const MIGRACIONES = join(import.meta.dirname, '../migrations');
-
-  /** Una instancia de la API sobre una base vieja (solo las migraciones 1 y 2) con datos reales. */
+describe('tabla con datos de antes del ingreso con iniciales', () => {
+  /** La API sobre una tabla en memoria sembrada como la dejaría la base vieja, con datos reales. */
   async function conBaseVieja() {
-    const carpeta = mkdtempSync(join(tmpdir(), 'void-migracion-'));
-    const vieja = join(carpeta, 'vieja.sqlite');
-    const db = new DatabaseSync(vieja);
-    for (const f of readdirSync(MIGRACIONES).sort().slice(0, 2)) db.exec(readFileSync(join(MIGRACIONES, f), 'utf8'));
-    db.exec('PRAGMA user_version = 2');
-    const staff = db.prepare('INSERT INTO staff (name, initials, role, pin_hash, pin_salt, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const datos = [];
+    const poner = (el) => datos.push(el);
     // Dos personas activas con las mismas iniciales, y PIN que hoy se rechazarían por débiles.
-    for (const [nombre, ini, rol, pin, activo] of [
-      ['Diana Rojas', 'DR', 'admin', '123456', 1], ['Darío Rey', 'DR', 'cajero', '4321', 1], ['Ex Cajero', 'EX', 'cajero', '222222', 0],
-    ]) {
+    const equipo = [['Diana Rojas', 'DR', 'admin', '123456', 1], ['Darío Rey', 'DR', 'cajero', '4321', 1], ['Ex Cajero', 'EX', 'cajero', '222222', 0]];
+    for (const [i, [name, initials, role, pin, active]] of equipo.entries()) {
       const { hash, salt } = await hashPin(pin);
-      staff.run(nombre, ini, rol, hash, salt, activo, '2026-11-20T15:00:00.000Z');
+      const id = i + 1;
+      poner({ ...K.staff(id), id, name, initials, role, pin_hash: hash, pin_salt: salt, active, created_at: '2026-11-20T15:00:00.000Z', ver: 1 });
     }
-    db.exec(`
-      INSERT INTO players (id, code, name, phone, ig, is_minor, created_at, created_by) VALUES
-        (1, 'V-0001', 'Clienta Viejísima', '573001112233', 'clienta.vieja', 0, '2026-12-03T15:00:00.000Z', 1),
-        (2, 'V-0002', 'Niño Antiguo', NULL, NULL, 1, '2026-12-03T15:00:00.000Z', 2);
-      INSERT INTO cards (id, player_id, seq, issued_at, expires_at, issued_by) VALUES
-        (1, 1, 1, '2026-12-03T15:00:00.000Z', '2027-01-02', 1), (2, 2, 1, '2026-12-03T15:00:00.000Z', '2027-01-02', 1);
-      INSERT INTO stamps (card_id, player_id, kind, visit_date, staff_id, created_at, voided_at, void_reason, voided_by) VALUES
-        (1, 1, 'horas', '2026-12-03', 2, '2026-12-03T15:00:00.000Z', NULL, NULL, NULL),
-        (1, 1, 'horas', '2026-12-03', 2, '2026-12-03T15:01:00.000Z', '2026-12-03T15:02:00.000Z', 'era de Pepita Secreta', 1);
-      -- Dos historias de la misma clienta en una semana: una vinculada después y otra con un @ anterior.
-      INSERT INTO stories (player_id, ig, week_start, visit_date, station, station_key, expires_on, staff_id, created_at) VALUES
-        (1, 'cuenta.anterior', '2026-11-30', '2026-12-03', 'PS5 ZORAIDA', 'PS5ZORAIDA', '2026-12-10', 2, '2026-12-03T15:00:00.000Z'),
-        (1, 'clienta.vieja', '2026-11-30', '2026-12-04', 'SWITCH', 'SWITCH', '2026-12-11', 2, '2026-12-04T15:00:00.000Z');
-      INSERT INTO login_attempts (ip, at) VALUES ('10.0.0.1', '${new Date().toISOString()}');`);
-    db.close();
-
-    let objeto = { etag: 'v1', datos: readFileSync(vieja) };
-    const almacen = {
-      leer: async (etag) => (etag === objeto.etag ? { igual: true } : objeto),
-      guardar: async (datos, etag, commit) => {
-        objeto = { etag: `${etag}+`, datos, commit };
-        return objeto.etag;
-      },
-    };
-    const instancia = crearInstancia({
-      almacen,
-      archivo: join(carpeta, 'pase.sqlite'),
-      migraciones: MIGRACIONES,
-      env: { DEV_NOW: '2026-12-05', PROGRAM_START: '2026-12-03', PROGRAM_END: '2027-01-12' },
+    poner({ ...K.contador('staff'), n: 3, ver: 1 });
+    const jugador = (id, name, phone, ig, is_minor, sellos) => ({
+      ...K.jugador(id), id, code: `V-000${id}`, name, phone, ig, is_minor, created_at: '2026-12-03T15:00:00.000Z', created_by: 1,
+      consent_at: null, consent_by: null, deleted_at: null, deleted_by: null, sec: sellos, tarjetas_completas: 0, ver: 1,
+      visitas: sellos ? { '2026-12-03': [1, '2026-12-03T15:00:00.000Z'] } : {},
     });
+    poner(jugador(1, 'Clienta Viejísima', '573001112233', 'clienta.vieja', 0, 2));
+    poner(jugador(2, 'Niño Antiguo', null, null, 1, 0));
+    poner({ ...K.contador('jugador'), n: 2, ver: 1 });
+    poner({ ...K.unico('tel#573001112233'), id: 1 });
+    poner({ ...K.unico('ig#clienta.vieja'), id: 1 });
+    for (const pid of [1, 2]) {
+      poner({ ...K.tarjeta(pid, 1), id: pid * 10000 + 1, player_id: pid, seq: 1, issued_at: '2026-12-03T15:00:00.000Z', expires_at: '2027-01-02', completed_at: null, issued_by: 1 });
+    }
+    const sello = (n, extra) => ({
+      ...K.sello(1, n), id: 1_000_000 + n, card_id: 10001, player_id: 1, kind: 'horas', visit_date: '2026-12-03', staff_id: 2,
+      created_at: `2026-12-03T15:0${n - 1}:00.000Z`, voided_at: null, void_reason: null, voided_by: null, ...extra,
+    });
+    poner(sello(1));
+    poner(sello(2, { voided_at: '2026-12-03T15:02:00.000Z', void_reason: 'era de Pepita Secreta', voided_by: 1 }));
+    // Dos historias de la misma clienta en una semana: una vinculada después y otra con un @ anterior.
+    const historia = (id, ig, visit_date, station) => ({
+      ...K.historia(id), id, player_id: 1, ig, week_start: '2026-11-30', visit_date, station, station_key: station.replace(/\W/g, ''),
+      with_drink: 0, first_visit: 0, expires_on: '2026-12-10', used_at: null, used_by: null, staff_id: 2, created_at: `${visit_date}T15:00:00.000Z`, ver: 1,
+    });
+    poner(historia(1, 'cuenta.anterior', '2026-12-03', 'PS5 ZORAIDA'));
+    poner(historia(2, 'clienta.vieja', '2026-12-04', 'SWITCH'));
+    poner({ ...K.contador('historia'), n: 2, ver: 1 });
+    for (const [h, ig] of [[1, 'cuenta.anterior'], [2, 'clienta.vieja']]) poner({ ...K.unico(`semana#2026-11-30#ig#${ig}`), id: h });
+    poner({ ...K.unico('semana#2026-11-30#p#1'), id: 1 });
+    poner({ pk: 'INTENTO', sk: `${new Date().toISOString()}#viejo`, kind: 'nuevo', ip: '10.0.0.1', device: null, account: 'ZZ', at: new Date().toISOString() });
+
+    const mesa = new MesaMemoria({ datos });
+    const env = { DEV_NOW: '2026-12-05', PROGRAM_START: '2026-12-03', PROGRAM_END: '2027-01-12', DB: { mesa, cupos: new Map() }, alGuardar() {} };
     const pedir = async (metodo, ruta, body, cookie = '', dia = '2026-12-05') => {
-      const res = await instancia(new Request(`http://x${ruta}`, {
+      const res = await worker.fetch(new Request(`http://x${ruta}`, {
         method: metodo,
         headers: { 'content-type': 'application/json', 'x-ip-visitante': '10.0.0.1', 'x-dev-now': dia, cookie },
         body: metodo === 'GET' ? undefined : JSON.stringify(body || {}),
-      }));
+      }), env);
       return { status: res.status, data: await res.json(), cookie: res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') };
     };
-    return { pedir, archivo: () => objeto.datos.toString('latin1'), limpiar: () => rmSync(carpeta, { recursive: true, force: true }) };
+    return { pedir, archivo: () => JSON.stringify(mesa.volcar()), limpiar: () => {} };
   }
 
   test('nadie queda sin ingreso, las iniciales repetidas se corrigen y los datos se borran del archivo', async (t) => {
@@ -599,11 +597,11 @@ describe('base creada antes del ingreso con iniciales', () => {
     const conPermiso = await pedir('PATCH', '/api/staff/jugadores/1', { consent: true }, diana.cookie);
     assert.deepEqual([conPermiso.data.player.consentAt?.slice(0, 10), conPermiso.data.player.consentBy], ['2026-12-05', 'DR']);
 
-    // Borrar: el archivo que se sube a S3 ya no trae el texto, ni en los espacios libres.
+    // Borrar: la tabla ya no trae el texto en ningún elemento.
     const datos = ['ZORAIDA', 'Clienta Viej', '573001112233', 'clienta.vieja', 'cuenta.anterior', 'Pepita Secreta'];
     for (const x of datos) assert.ok(archivo().includes(x), `antes de borrar está "${x}"`);
     assert.equal((await pedir('POST', '/api/staff/jugadores/1/borrar', { confirm: 'V-0001' }, diana.cookie)).status, 200);
-    for (const x of datos) assert.ok(!archivo().includes(x), `quedó "${x}" en el archivo de la base`);
+    for (const x of datos) assert.ok(!archivo().includes(x), `quedó "${x}" en la tabla`);
     assert.ok(archivo().includes('Antiguo'), 'los demás jugadores siguen');
     const metricas = (await pedir('GET', '/api/staff/metricas', null, diana.cookie)).data;
     assert.deepEqual([metricas.historias, metricas.sellosHoras, metricas.jugadoresConPase], [2, 1, 1], 'se conservan los conteos');
