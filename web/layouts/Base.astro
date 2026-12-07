@@ -5,6 +5,7 @@ import pixel from '../fonts/PixelifySans-var.woff2?url';
 import numeros from '../fonts/Jersey10-numeros.woff2?url';
 import barlow from '../fonts/Barlow-400.woff2?url';
 import { negocio } from '../data/negocio';
+import analitica from '../../config/analitica.json';
 
 interface Props {
   titulo: string;
@@ -30,6 +31,8 @@ const {
   bodyClass,
 } = Astro.props;
 const canonica = new URL(ruta, negocio.url).href;
+// Google Analytics 4: el ID vive solo en config/analitica.json. Vacío = no carga en ninguna página.
+const ga4 = analitica.ga4.trim();
 const og = `${negocio.url}/img/og.jpg`;
 // "<" escapado: un texto nunca puede cerrar el <script>.
 const jsonld =
@@ -78,6 +81,11 @@ const jsonld =
     <link rel="preload" href={numeros} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href={barlow} as="font" type="font/woff2" crossorigin />
     <slot name="head" />
+    {ga4 && <meta name="ga4" content={ga4} />}
+    <script>
+      // Va en todas las páginas; sin el <meta name="ga4"> no hace nada (scripts/analitica.js).
+      import '../scripts/analitica.js';
+    </script>
     {jsonld && <script is:inline type="application/ld+json" set:html={jsonld} />}
   </head>
   <body class={bodyClass}>

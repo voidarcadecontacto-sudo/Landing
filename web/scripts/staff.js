@@ -115,6 +115,7 @@
       }
       throw err;
     }
+    if (method !== 'GET') window.voidAnalitica?.medirStaff(method, path); // Google Analytics: solo qué se hizo
     return data;
   }
 

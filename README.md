@@ -240,6 +240,27 @@ Por día: cambia la tercera línea por `| stats count(*) as total by bin(1d), cl
 día se corta a las 7 p. m. de Colombia). Los registros duran **30 días**: anota los totales cada mes.
 Son aproximados: hay navegadores que bloquean estos avisos.
 
+### Google Analytics 4
+
+Visitas por página y por sección, en <https://analytics.google.com>. El ID va **solo** en
+`config/analitica.json` (`{ "ga4": "G-XXXXXXXXXX" }`); vacío, no carga en ninguna página. Con el ID,
+`/privacidad/` lo cuenta sola. Solo mide en `voidarcadecy.com`: para probar en tu computador o en
+`prueba`, abre la página con `?ga_debug=1` (vale para esa pestaña; `?ga_debug=0` lo quita) y mira
+GA4 → Administrar → DebugView. Todo está en `web/scripts/analitica.js`.
+
+| Evento | Parámetros | Cuándo |
+|---|---|---|
+| `page_view` | | Cada página. La dirección va sin `?q=` ni `#/…`, y el panel sin el nombre del jugador |
+| `ver_seccion` | `seccion` (`tarifas`, `menu`, `reservas`…) | Portada: la primera vez que se ve cada sección |
+| `clic_contacto` | `tipo` (`whatsapp`, `llamar`, `llegar`, `pase`, `reserva`) | Los mismos clics de arriba |
+| `consulta_pase` | `resultado` (`ok`, `no_encontrado`, `error`), `origen` | Cada consulta en `/pase/` |
+| `staff_ingreso` | | Ingreso al panel |
+| `staff_accion` | `accion` (`sello`, `canje`, `historia`, `jugador_nuevo`…) | Lo que se hace en el panel |
+
+Para ver `seccion`, `tipo`, `resultado` y `accion` en los informes, créalos una vez en Administrar →
+Definiciones personalizadas como dimensiones de evento. Nunca se manda un dato de la persona: si agregas
+un evento, tampoco.
+
 ## Que Google te encuentre
 
 La página ya lleva títulos, descripciones y datos del negocio para Google. Esto lo haces tú.
