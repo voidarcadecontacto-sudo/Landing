@@ -1,8 +1,6 @@
 // Pruebas de la lógica pura del Pase VOID. Correr con: npm test
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -19,6 +17,7 @@ import {
   estadoPremios,
   estadoTarjeta,
   evaluarAnulacion,
+  evaluarAnulacionPremios,
   evaluarCanje,
   evaluarHistoria,
   evaluarSellos,
@@ -48,7 +47,9 @@ import {
   vistaTarjeta,
 } from '../api/reglas.js';
 import { hashPin, redDeIp } from '../api/auth.js';
-import { crearInstancia } from '../infra/base.mjs';
+import { borrarDatos, K, marcarHistoriaUsada, actualizarJugador } from '../api/db.js';
+import { MesaMemoria } from '../api/mesa.js';
+import worker from '../api/worker.js';
 
 describe('fechas en Bogotá', () => {
   test('el día cambia a las 7 p. m. UTC−5 = 00:00 UTC', () => {
@@ -467,10 +468,17 @@ describe('reglas de historia', () => {
 
   test('vigencia de la hora gratis: 7 días', () => {
     assert.equal(vencimientoHoraHistoria('2026-12-28'), '2027-01-04');
-    const h = { used_at: null, expires_on: '2026-12-12' };
+    const h = { player_id: null, ig: 'cuenta', used_at: null, expires_on: '2026-12-12' };
     assert.equal(estadoHistoria(h, '2026-12-12'), 'pendiente');
     assert.equal(estadoHistoria(h, '2026-12-13'), 'vencida');
     assert.equal(estadoHistoria({ ...h, used_at: '2026-12-06T20:00:00Z' }, '2026-12-20'), 'usada');
+  });
+
+  test('sin @ ni jugador (datos borrados) la hora gratis ya no está pendiente', () => {
+    const h = { player_id: null, ig: null, used_at: null, expires_on: '2027-01-19' };
+    assert.equal(estadoHistoria(h, '2027-01-13'), 'borrada');
+    assert.equal(estadoHistoria({ ...h, used_at: '2027-01-12T20:00:00Z' }, '2027-01-13'), 'usada', 'la que ya se usó sigue usada');
+    assert.equal(estadoHistoria({ ...h, player_id: 4 }, '2027-01-13'), 'pendiente', 'la de un menor no tiene @ pero sí jugador');
   });
 });
 
@@ -490,6 +498,18 @@ describe('anular sellos', () => {
   test('no se anula dos veces', () => {
     const r = evaluarAnulacion({ sello: { ...sello, voided_at: 'x' }, staff: { id: 1, role: 'admin' }, hoy: '2026-12-05' });
     assert.equal(r.status, 409);
+  });
+
+  test('ni el admin deja un premio canjeado sin los sellos que lo respaldan', () => {
+    const admin = { id: 1, role: 'admin' };
+    const r5 = evaluarAnulacion({ sello, staff: admin, hoy: '2027-01-13', validos: 5, tiers: [3, 5] });
+    assert.deepEqual([r5.status, r5.error], [409, 'No se puede anular: el premio de 5 sellos ya se entregó con este sello.']);
+    assert.match(evaluarAnulacionPremios({ validos: 3, tiers: [3] }).error, /premio de 3 sellos ya se entregó/);
+    assert.ok(evaluarAnulacionPremios({ validos: 4, tiers: [3] }).ok, 'con 4 y el de 3 entregado quedan 3: sí se puede');
+    assert.ok(evaluarAnulacionPremios({ validos: 2, tiers: [] }).ok, 'sin premios entregados sí se puede');
+    assert.ok(evaluarAnulacion({ sello, staff: admin, hoy: '2027-01-13', validos: 3, tiers: [] }).ok);
+    // El cajero primero choca con su propia regla.
+    assert.equal(evaluarAnulacion({ sello, staff: { id: 3, role: 'cajero' }, hoy: '2026-12-05', validos: 5, tiers: [5] }).status, 403);
   });
 });
 
@@ -512,65 +532,63 @@ describe('ranking y métricas', () => {
   });
 });
 
-// ── Base de datos: migración de una base vieja y borrado ───────────────────
+// ── Base de datos: datos de antes (iniciales repetidas, PIN débiles) y borrado ──
 
-describe('base creada antes del ingreso con iniciales', () => {
-  const MIGRACIONES = join(import.meta.dirname, '../migrations');
-
-  /** Una instancia de la API sobre una base vieja (solo las migraciones 1 y 2) con datos reales. */
+describe('tabla con datos de antes del ingreso con iniciales', () => {
+  /** La API sobre una tabla en memoria sembrada como la dejaría la base vieja, con datos reales. */
   async function conBaseVieja() {
-    const carpeta = mkdtempSync(join(tmpdir(), 'void-migracion-'));
-    const vieja = join(carpeta, 'vieja.sqlite');
-    const db = new DatabaseSync(vieja);
-    for (const f of readdirSync(MIGRACIONES).sort().slice(0, 2)) db.exec(readFileSync(join(MIGRACIONES, f), 'utf8'));
-    db.exec('PRAGMA user_version = 2');
-    const staff = db.prepare('INSERT INTO staff (name, initials, role, pin_hash, pin_salt, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const datos = [];
+    const poner = (el) => datos.push(el);
     // Dos personas activas con las mismas iniciales, y PIN que hoy se rechazarían por débiles.
-    for (const [nombre, ini, rol, pin, activo] of [
-      ['Diana Rojas', 'DR', 'admin', '123456', 1], ['Darío Rey', 'DR', 'cajero', '4321', 1], ['Ex Cajero', 'EX', 'cajero', '222222', 0],
-    ]) {
+    const equipo = [['Diana Rojas', 'DR', 'admin', '123456', 1], ['Darío Rey', 'DR', 'cajero', '4321', 1], ['Ex Cajero', 'EX', 'cajero', '222222', 0]];
+    for (const [i, [name, initials, role, pin, active]] of equipo.entries()) {
       const { hash, salt } = await hashPin(pin);
-      staff.run(nombre, ini, rol, hash, salt, activo, '2026-11-20T15:00:00.000Z');
+      const id = i + 1;
+      poner({ ...K.staff(id), id, name, initials, role, pin_hash: hash, pin_salt: salt, active, created_at: '2026-11-20T15:00:00.000Z', ver: 1 });
     }
-    db.exec(`
-      INSERT INTO players (id, code, name, phone, ig, is_minor, created_at, created_by) VALUES
-        (1, 'V-0001', 'Clienta Viejísima', '573001112233', 'clienta.vieja', 0, '2026-12-03T15:00:00.000Z', 1),
-        (2, 'V-0002', 'Niño Antiguo', NULL, NULL, 1, '2026-12-03T15:00:00.000Z', 2);
-      INSERT INTO cards (id, player_id, seq, issued_at, expires_at, issued_by) VALUES
-        (1, 1, 1, '2026-12-03T15:00:00.000Z', '2027-01-02', 1), (2, 2, 1, '2026-12-03T15:00:00.000Z', '2027-01-02', 1);
-      INSERT INTO stamps (card_id, player_id, kind, visit_date, staff_id, created_at, voided_at, void_reason, voided_by) VALUES
-        (1, 1, 'horas', '2026-12-03', 2, '2026-12-03T15:00:00.000Z', NULL, NULL, NULL),
-        (1, 1, 'horas', '2026-12-03', 2, '2026-12-03T15:01:00.000Z', '2026-12-03T15:02:00.000Z', 'era de Pepita Secreta', 1);
-      -- Dos historias de la misma clienta en una semana: una vinculada después y otra con un @ anterior.
-      INSERT INTO stories (player_id, ig, week_start, visit_date, station, station_key, expires_on, staff_id, created_at) VALUES
-        (1, 'cuenta.anterior', '2026-11-30', '2026-12-03', 'PS5 ZORAIDA', 'PS5ZORAIDA', '2026-12-10', 2, '2026-12-03T15:00:00.000Z'),
-        (1, 'clienta.vieja', '2026-11-30', '2026-12-04', 'SWITCH', 'SWITCH', '2026-12-11', 2, '2026-12-04T15:00:00.000Z');
-      INSERT INTO login_attempts (ip, at) VALUES ('10.0.0.1', '${new Date().toISOString()}');`);
-    db.close();
-
-    let objeto = { etag: 'v1', datos: readFileSync(vieja) };
-    const almacen = {
-      leer: async (etag) => (etag === objeto.etag ? { igual: true } : objeto),
-      guardar: async (datos, etag, commit) => {
-        objeto = { etag: `${etag}+`, datos, commit };
-        return objeto.etag;
-      },
-    };
-    const instancia = crearInstancia({
-      almacen,
-      archivo: join(carpeta, 'pase.sqlite'),
-      migraciones: MIGRACIONES,
-      env: { DEV_NOW: '2026-12-05', PROGRAM_START: '2026-12-03', PROGRAM_END: '2027-01-12' },
+    poner({ ...K.contador('staff'), n: 3, ver: 1 });
+    const jugador = (id, name, phone, ig, is_minor, sellos) => ({
+      ...K.jugador(id), id, code: `V-000${id}`, name, phone, ig, is_minor, created_at: '2026-12-03T15:00:00.000Z', created_by: 1,
+      consent_at: null, consent_by: null, deleted_at: null, deleted_by: null, sec: sellos, tarjetas_completas: 0, ver: 1,
+      visitas: sellos ? { '2026-12-03': [1, '2026-12-03T15:00:00.000Z'] } : {},
     });
+    poner(jugador(1, 'Clienta Viejísima', '573001112233', 'clienta.vieja', 0, 2));
+    poner(jugador(2, 'Niño Antiguo', null, null, 1, 0));
+    poner({ ...K.contador('jugador'), n: 2, ver: 1 });
+    poner({ ...K.unico('tel#573001112233'), id: 1 });
+    poner({ ...K.unico('ig#clienta.vieja'), id: 1 });
+    for (const pid of [1, 2]) {
+      poner({ ...K.tarjeta(pid, 1), id: pid * 10000 + 1, player_id: pid, seq: 1, issued_at: '2026-12-03T15:00:00.000Z', expires_at: '2027-01-02', completed_at: null, issued_by: 1 });
+    }
+    const sello = (n, extra) => ({
+      ...K.sello(1, n), id: 1_000_000 + n, card_id: 10001, player_id: 1, kind: 'horas', visit_date: '2026-12-03', staff_id: 2,
+      created_at: `2026-12-03T15:0${n - 1}:00.000Z`, voided_at: null, void_reason: null, voided_by: null, ...extra,
+    });
+    poner(sello(1));
+    poner(sello(2, { voided_at: '2026-12-03T15:02:00.000Z', void_reason: 'era de Pepita Secreta', voided_by: 1 }));
+    // Dos historias de la misma clienta en una semana: una vinculada después y otra con un @ anterior.
+    const historia = (id, ig, visit_date, station) => ({
+      ...K.historia(id), id, player_id: 1, ig, week_start: '2026-11-30', visit_date, station, station_key: station.replace(/\W/g, ''),
+      with_drink: 0, first_visit: 0, expires_on: '2026-12-10', used_at: null, used_by: null, staff_id: 2, created_at: `${visit_date}T15:00:00.000Z`, ver: 1,
+    });
+    poner(historia(1, 'cuenta.anterior', '2026-12-03', 'PS5 ZORAIDA'));
+    poner(historia(2, 'clienta.vieja', '2026-12-04', 'SWITCH'));
+    poner({ ...K.contador('historia'), n: 2, ver: 1 });
+    for (const [h, ig] of [[1, 'cuenta.anterior'], [2, 'clienta.vieja']]) poner({ ...K.unico(`semana#2026-11-30#ig#${ig}`), id: h });
+    poner({ ...K.unico('semana#2026-11-30#p#1'), id: 1 });
+    poner({ pk: 'INTENTO', sk: `${new Date().toISOString()}#viejo`, kind: 'nuevo', ip: '10.0.0.1', device: null, account: 'ZZ', at: new Date().toISOString() });
+
+    const mesa = new MesaMemoria({ datos });
+    const env = { DEV_NOW: '2026-12-05', PROGRAM_START: '2026-12-03', PROGRAM_END: '2027-01-12', DB: { mesa, cupos: new Map() }, alGuardar() {} };
     const pedir = async (metodo, ruta, body, cookie = '', dia = '2026-12-05') => {
-      const res = await instancia(new Request(`http://x${ruta}`, {
+      const res = await worker.fetch(new Request(`http://x${ruta}`, {
         method: metodo,
         headers: { 'content-type': 'application/json', 'x-ip-visitante': '10.0.0.1', 'x-dev-now': dia, cookie },
         body: metodo === 'GET' ? undefined : JSON.stringify(body || {}),
-      }));
+      }), env);
       return { status: res.status, data: await res.json(), cookie: res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') };
     };
-    return { pedir, archivo: () => objeto.datos.toString('latin1'), limpiar: () => rmSync(carpeta, { recursive: true, force: true }) };
+    return { pedir, archivo: () => JSON.stringify(mesa.volcar()), limpiar: () => {} };
   }
 
   test('nadie queda sin ingreso, las iniciales repetidas se corrigen y los datos se borran del archivo', async (t) => {
@@ -599,11 +617,11 @@ describe('base creada antes del ingreso con iniciales', () => {
     const conPermiso = await pedir('PATCH', '/api/staff/jugadores/1', { consent: true }, diana.cookie);
     assert.deepEqual([conPermiso.data.player.consentAt?.slice(0, 10), conPermiso.data.player.consentBy], ['2026-12-05', 'DR']);
 
-    // Borrar: el archivo que se sube a S3 ya no trae el texto, ni en los espacios libres.
+    // Borrar: la tabla ya no trae el texto en ningún elemento.
     const datos = ['ZORAIDA', 'Clienta Viej', '573001112233', 'clienta.vieja', 'cuenta.anterior', 'Pepita Secreta'];
     for (const x of datos) assert.ok(archivo().includes(x), `antes de borrar está "${x}"`);
     assert.equal((await pedir('POST', '/api/staff/jugadores/1/borrar', { confirm: 'V-0001' }, diana.cookie)).status, 200);
-    for (const x of datos) assert.ok(!archivo().includes(x), `quedó "${x}" en el archivo de la base`);
+    for (const x of datos) assert.ok(!archivo().includes(x), `quedó "${x}" en la tabla`);
     assert.ok(archivo().includes('Antiguo'), 'los demás jugadores siguen');
     const metricas = (await pedir('GET', '/api/staff/metricas', null, diana.cookie)).data;
     assert.deepEqual([metricas.historias, metricas.sellosHoras, metricas.jugadoresConPase], [2, 1, 1], 'se conservan los conteos');
@@ -613,6 +631,242 @@ describe('base creada antes del ingreso con iniciales', () => {
     const todo = await pedir('POST', '/api/staff/datos/borrar', { confirm: 'BORRAR TODO' }, diana.cookie, '2027-01-13');
     assert.deepEqual([todo.status, todo.data], [200, { jugadores: 1, historias: 0 }]);
     for (const x of ['10.0.0.1', 'Antiguo']) assert.ok(!archivo().includes(x), `quedó "${x}" tras borrar todo`);
+  });
+});
+
+// ── Fin de temporada, premios entregados y cruces entre cajas ──────────────
+
+describe('panel después de la temporada y cambios a la vez', () => {
+  /**
+   * La mesa en memoria con un freno: mientras está puesto, ninguna escritura sale hasta que
+   * `lectores` peticiones hayan leído el jugador; y si dice `primero`, sale antes esa escritura.
+   * Así dos cajas leen lo mismo antes de escribir, siempre, sin depender de la suerte.
+   */
+  function mesaConFreno() {
+    const base = new MesaMemoria();
+    let freno = null;
+    const tipo = (ops) => {
+      if (ops.some((op) => op.poner?.pk === 'JUGADORES' && op.poner.deleted_at)) return 'borrar';
+      if (ops.some((op) => op.poner?.pk === 'HISTORIAS' && op.poner.used_at)) return 'marcar';
+      return 'otro';
+    };
+    const listo = (ops) => !freno || (freno.lecturas >= freno.lectores && (!freno.primero || freno.salio || tipo(ops) === freno.primero));
+    const mesa = {
+      leer: async (pk, sk) => {
+        if (freno && pk === 'JUGADORES') freno.lecturas += 1;
+        return base.leer(pk, sk);
+      },
+      leerVarios: (c) => base.leerVarios(c),
+      consultar: (pk, p) => base.consultar(pk, p),
+      recorrer: () => base.recorrer(),
+      async escribir(ops) {
+        // Si nadie llega a leer al jugador, la prueba falla en vez de quedarse esperando.
+        const limite = Date.now() + 2000;
+        while (!listo(ops)) {
+          if (Date.now() > limite) throw new Error('Freno: la otra petición nunca leyó al jugador antes de escribir.');
+          await new Promise((r) => setImmediate(r));
+        }
+        try {
+          return await base.escribir(ops);
+        } finally {
+          if (freno) freno.salio = true;
+        }
+      },
+      frenar: (opciones) => { freno = { lecturas: 0, salio: false, ...opciones }; },
+      soltar: () => { freno = null; },
+      volcar: () => base.volcar(),
+    };
+    return mesa;
+  }
+
+  async function panel() {
+    const mesa = mesaConFreno();
+    const env = {
+      DEV_NOW: '2026-12-05', PROGRAM_START: '2026-12-03', PROGRAM_END: '2027-01-12', SETUP_KEY: 'clave',
+      DB: { mesa, cupos: new Map() }, alGuardar() {},
+    };
+    let cookie = '';
+    const pedir = async (metodo, ruta, body, dia = '2026-12-05') => {
+      const res = await worker.fetch(new Request(`http://x/api/staff/${ruta}`, {
+        method: metodo,
+        headers: { 'content-type': 'application/json', 'x-ip-visitante': '10.0.0.1', 'x-dev-now': dia, cookie },
+        body: metodo === 'GET' ? undefined : JSON.stringify(body || {}),
+      }), env);
+      const nuevas = res.headers.getSetCookie().map((c) => c.split(';')[0]);
+      if (nuevas.length) cookie = nuevas.join('; ');
+      return { status: res.status, ...(await res.json()) };
+    };
+    const admin = await pedir('POST', 'setup', { setupKey: 'clave', name: 'Ana Admin', initials: 'AA', pin: '482915' });
+    assert.equal(admin.status, 201);
+    const jugador = async (body, dia) => {
+      const r = await pedir('POST', 'jugadores', { consent: true, ...body }, dia);
+      assert.equal(r.status, 201, r.error);
+      return r.player;
+    };
+    const sellar = async (playerId, kind, count, dia) => {
+      const r = await pedir('POST', 'sellos', { playerId, kind, count }, dia);
+      assert.equal(r.status, 200, r.error);
+      return r;
+    };
+    return { mesa, env, pedir, jugador, sellar, staffId: admin.staff.id };
+  }
+
+  test('después del 12 de enero no se registran jugadores; antes del inicio y el último día sí', async () => {
+    const { pedir, jugador } = await panel();
+    await jugador({ name: 'Antes Del Inicio', phone: '3000000011' }, '2026-12-01');
+    await jugador({ name: 'Ultimo Dia', phone: '3000000012' }, '2027-01-12');
+    const tarde = await pedir('POST', 'jugadores', { name: 'Muy Tarde', phone: '3000000013', consent: true }, '2027-01-13');
+    assert.equal(tarde.status, 409);
+    assert.equal(tarde.error, 'La temporada del Pase VOID terminó el 12 de enero de 2027. Ya no se registran jugadores, sellos, canjes ni historias.');
+    // Es el mismo aviso que para un sello fuera de temporada.
+    const sello = await pedir('POST', 'sellos', { playerId: 1, kind: 'horas', count: 1 }, '2027-01-13');
+    assert.deepEqual([sello.status, sello.error], [409, tarde.error]);
+    const lista = await pedir('GET', 'jugadores?q=Tarde', null, '2027-01-13');
+    assert.deepEqual(lista.jugadores, [], 'no quedó nadie a medias');
+  });
+
+  test('la hora gratis de una historia con los datos borrados sale de pendientes y no se puede usar', async () => {
+    const { pedir, jugador } = await panel();
+    const fin = '2027-01-12';
+    // Último día: una historia sin pase y otra de un jugador. Sus horas valen hasta el 19.
+    const suelta = await pedir('POST', 'historias', { ig: '@visita.final', station: 'PC 1', paidHourConfirmed: true, consent: true }, fin);
+    const ana = await jugador({ name: 'Ana Final', phone: '3000000021', ig: 'ana.final' }, fin);
+    const suya = await pedir('POST', 'historias', { playerId: ana.id, station: 'PC 2', paidHourConfirmed: true }, fin);
+    assert.deepEqual([suelta.status, suya.status], [201, 201]);
+    const dia = '2027-01-13';
+    const lista = async () => (await pedir('GET', `historias?desde=${fin}&hasta=${dia}`, null, dia)).historias;
+    assert.deepEqual((await lista()).map((h) => h.status), ['pendiente', 'pendiente']);
+    const metricasAntes = await pedir('GET', `metricas?semana=${fin}`, null, dia);
+    assert.equal((await pedir('GET', 'datos', null, dia)).pendientes, 2);
+
+    // Se borran los datos de las dos (la suelta por su @, la otra con el jugador).
+    assert.equal((await pedir('POST', `historias/${suelta.story.id}/borrar-cuenta`, {}, dia)).status, 200);
+    assert.equal((await pedir('POST', `jugadores/${ana.id}/borrar`, { confirm: ana.code }, dia)).status, 200);
+    const despues = await lista();
+    assert.deepEqual(despues.map((h) => [h.status, h.ig, h.playerId]), [['borrada', null, null], ['borrada', null, null]]);
+    for (const h of [suelta.story, suya.story]) {
+      const r = await pedir('POST', `historias/${h.id}/usar`, {}, dia);
+      assert.equal(r.status, 409);
+      assert.match(r.error, /se borraron: ya no se sabe de quién es/);
+    }
+    assert.deepEqual((await lista()).map((h) => h.usedAt), [null, null], 'nadie la marcó usada');
+    const datos = await pedir('GET', 'datos', null, dia);
+    assert.deepEqual([datos.historias, datos.pendientes], [0, 0]);
+    // Las métricas cuadran: las dos horas se entregaron y ninguna se usó.
+    const metricas = await pedir('GET', `metricas?semana=${fin}`, null, dia);
+    assert.deepEqual(metricas, metricasAntes);
+    assert.deepEqual([metricas.horasGratisEntregadas, metricas.horasGratisUsadas], [2, 0]);
+  });
+
+  test('no se anula un sello que respalda un premio ya entregado (ni siquiera el admin)', async () => {
+    const { pedir, jugador, sellar } = await panel();
+    const ana = await jugador({ name: 'Ana Llena', phone: '3000000031' });
+    await sellar(ana.id, 'horas', 2, '2026-12-05');
+    await sellar(ana.id, 'horas', 1, '2026-12-06');
+    await sellar(ana.id, 'comida', 1, '2026-12-06');
+    assert.equal((await pedir('POST', 'canjes', { playerId: ana.id, tier: 3 }, '2026-12-06')).status, 200);
+    await sellar(ana.id, 'comida', 1, '2026-12-07');
+    const llena = await pedir('POST', 'canjes', { playerId: ana.id, tier: 5 }, '2026-12-07');
+    assert.equal(llena.status, 200);
+    assert.equal(llena.cards[0].status, 'completada');
+    const ranking = await pedir('GET', 'ranking', null, '2027-01-13');
+
+    // Después de la temporada: el premio de 5 ya se entregó con esos 5 sellos.
+    const anular = (id, dia = '2027-01-13') => pedir('POST', `sellos/${id}/anular`, { reason: 'corrección' }, dia);
+    for (const s of llena.stamps) {
+      const r = await anular(s.id);
+      assert.equal(r.status, 409);
+      assert.equal(r.error, 'No se puede anular: el premio de 5 sellos ya se entregó con este sello.');
+    }
+    const ficha = await pedir('GET', `jugadores/${ana.id}`, null, '2027-01-13');
+    assert.deepEqual([ficha.cards[0].total, ficha.cards[0].prize5], [5, 'canjeado']);
+    assert.deepEqual(await pedir('GET', 'ranking', null, '2027-01-13'), ranking, 'el ranking no baja');
+
+    // Solo el premio de 3 entregado, con 4 sellos: se puede bajar a 3, no a 2.
+    const beto = await jugador({ name: 'Beto Tres', phone: '3000000032' });
+    await sellar(beto.id, 'horas', 2, '2026-12-05');
+    const b2 = await sellar(beto.id, 'comida', 2, '2026-12-06');
+    assert.equal((await pedir('POST', 'canjes', { playerId: beto.id, tier: 3 }, '2026-12-06')).status, 200);
+    assert.equal((await anular(b2.stamps[3].id)).status, 200, 'quedan 3: el premio de 3 sigue respaldado');
+    const r = await anular(b2.stamps[2].id);
+    assert.deepEqual([r.status, r.error], [409, 'No se puede anular: el premio de 3 sellos ya se entregó con este sello.']);
+    // Sin premios entregados, anular sigue igual que antes.
+    const caro = await jugador({ name: 'Caro Sin Premio', phone: '3000000033' });
+    const c1 = await sellar(caro.id, 'horas', 1, '2026-12-05');
+    assert.equal((await anular(c1.stamps[0].id, '2026-12-05')).status, 200);
+  });
+
+  test('el mismo teléfono guardado dos veces a la vez no da "ya está registrado"', async () => {
+    const { mesa, env, jugador } = await panel();
+    const ana = await jugador({ name: 'Ana Doble', phone: '3000000041' }, '2027-01-12');
+    mesa.frenar({ lectores: 2 });
+    const r = await Promise.allSettled([
+      actualizarJugador(env.DB, ana.id, { phone: '573000000042' }),
+      actualizarJugador(env.DB, ana.id, { phone: '573000000042' }),
+    ]);
+    mesa.soltar();
+    assert.deepEqual(r.map((x) => x.status), ['fulfilled', 'fulfilled'], r.map((x) => x.reason?.message).join(' | '));
+    const filas = mesa.volcar();
+    assert.equal(filas.find((x) => x.pk === 'JUGADORES').phone, '573000000042');
+    assert.deepEqual(filas.filter((x) => x.pk === 'UNICO').map((x) => [x.sk, x.id]), [['tel#573000000042', ana.id]]);
+
+    // Con el teléfono de OTRO jugador sí es un dato repetido.
+    const beto = await jugador({ name: 'Beto Otro', phone: '3000000043' }, '2027-01-12');
+    await assert.rejects(actualizarJugador(env.DB, beto.id, { phone: '573000000042' }), /UNIQUE constraint failed/);
+  });
+
+  for (const primero of ['marcar', 'borrar']) {
+    test(`marcar usada y borrar al jugador a la vez quedan coherentes (${primero} escribe primero)`, async () => {
+      const { mesa, env, pedir, jugador, staffId } = await panel();
+      const ana = await jugador({ name: 'Ana Cruce', phone: '3000000051' });
+      const h = (await pedir('POST', 'historias', { playerId: ana.id, station: 'PC 1', paidHourConfirmed: true })).story;
+      const ahoraIso = '2026-12-06T20:00:00.000Z';
+      mesa.frenar({ lectores: 2, primero });
+      const [marcada] = await Promise.all([
+        marcarHistoriaUsada(env.DB, { id: h.id, staffId, ahoraIso }),
+        borrarDatos(env.DB, ana.id, { staffId, ahoraIso }),
+      ]);
+      mesa.soltar();
+      const fila = mesa.volcar().find((x) => x.pk === 'HISTORIAS');
+      assert.equal(marcada, primero === 'marcar', 'marcar solo dice que sí si alcanzó a marcarla');
+      assert.equal(fila.used_at != null, marcada, 'y la marca quedó guardada exactamente en ese caso');
+      assert.deepEqual([fila.player_id, fila.ig], [null, null], 'el borrado siempre termina');
+      const vista = (await pedir('GET', 'historias?desde=2026-12-05&hasta=2026-12-06', null, '2026-12-06')).historias[0];
+      assert.equal(vista.status, marcada ? 'usada' : 'borrada');
+    });
+  }
+
+  test('borrar a un jugador con muchas historias no pisa la marca de una historia suelta con su @', async () => {
+    const { mesa, env, pedir, jugador, staffId } = await panel();
+    const ana = await jugador({ name: 'Ana Muchas', phone: '3000000061', ig: 'ana.muchas' });
+    const h = (await pedir('POST', 'historias', { playerId: ana.id, station: 'PC 1', paidHourConfirmed: true })).story;
+    const fila = mesa.volcar().find((x) => x.pk === 'HISTORIAS' && x.id === h.id);
+    // 100 historias más del jugador (para que el borrado no quepa en una escritura) y una suelta con su @.
+    const sk = (id) => String(id).padStart(8, '0');
+    const copias = Array.from({ length: 100 }, (_, i) => ({ poner: { ...fila, id: 1000 + i, sk: sk(1000 + i), ver: 1 } }));
+    await mesa.escribir(copias);
+    const suelta = { ...fila, id: 2000, sk: sk(2000), player_id: null, player_name: null, player_code: null, ig: 'ana.muchas', ver: 1 };
+    await mesa.escribir([{ poner: suelta }]);
+    const ahoraIso = '2026-12-06T20:00:00.000Z';
+    // Justo cuando el borrado ya leyó todo y va a escribir, otra caja marca usada la hora suelta.
+    let marcada = null;
+    const conCruce = {
+      ...mesa,
+      async escribir(ops) {
+        if (marcada === null && ops.some((op) => op.poner?.pk === 'JUGADORES' && op.poner.deleted_at)) {
+          marcada = await marcarHistoriaUsada(env.DB, { id: suelta.id, staffId, ahoraIso });
+        }
+        return mesa.escribir(ops);
+      },
+    };
+    const r = await borrarDatos({ ...env.DB, mesa: conCruce }, ana.id, { staffId, ahoraIso });
+    assert.equal(marcada, true);
+    assert.deepEqual(r, { jugadores: 1, historias: 102 });
+    const historias = mesa.volcar().filter((x) => x.pk === 'HISTORIAS');
+    assert.ok(historias.every((x) => x.player_id == null && x.ig == null), 'el borrado termina con todas');
+    const final = historias.find((x) => x.id === suelta.id);
+    assert.equal(final.used_at, ahoraIso, 'la marca de usada no se perdió');
+    assert.equal(estadoHistoria(final, '2026-12-06'), 'usada');
   });
 });
 
@@ -633,10 +887,12 @@ describe('pase.js distingue un fallo del servicio de un jugador inexistente', ()
     });
     const guardado = { 'voidPase.codigo': 'V-0012' };
     const location = { pathname: '/pase/', search, hash: '', origin: 'https://x' };
+    const urls = [];
     const contexto = {
       document: { querySelector: (s) => (elementos[s] ??= elemento()) },
       localStorage: { getItem: (k) => guardado[k] ?? null, setItem: (k, v) => { guardado[k] = v; }, removeItem: (k) => { delete guardado[k]; } },
-      history: { replaceState: (a, b, url) => { location.url = url; } },
+      // Toda dirección que la página escribe en la barra queda en `urls`.
+      history: { state: null, replaceState: (a, b, url) => { location.url = url; urls.push(url); } },
       location,
       URLSearchParams,
       setTimeout: () => 0,
@@ -645,7 +901,7 @@ describe('pase.js distingue un fallo del servicio de un jugador inexistente', ()
     contexto.window = contexto;
     runInNewContext(codigo, contexto);
     await new Promise((listo) => setTimeout(listo, 20));
-    return { recordado: guardado['voidPase.codigo'], url: location.url, texto: elementos['#mi-pase-cuerpo'].innerHTML };
+    return { recordado: guardado['voidPase.codigo'], url: location.url, urls, texto: elementos['#mi-pase-cuerpo'].innerHTML };
   }
   const json = (status, data) => () => Response.json(data, { status });
 
@@ -660,10 +916,10 @@ describe('pase.js distingue un fallo del servicio de un jugador inexistente', ()
   ]) {
     test(`${caso}: avisa y conserva el código`, async () => {
       const r = await abrir(respuesta);
-      assert.equal(r.recordado, 'V-0012');
+      assert.equal(r.recordado, 'V-0012', 'el código queda guardado: recargar vuelve a intentar');
       assert.match(r.texto, aviso);
       assert.doesNotMatch(r.texto, /No encontramos/);
-      assert.equal(r.url, '/pase/?q=V-0012', 'recargar vuelve a intentar');
+      assert.deepEqual(r.urls, [], 'el código nunca se escribe en la dirección');
     });
   }
 
@@ -671,13 +927,23 @@ describe('pase.js distingue un fallo del servicio de un jugador inexistente', ()
     const r = await abrir(json(404, { error: 'No encontramos ese jugador.' }));
     assert.equal(r.recordado, undefined);
     assert.match(r.texto, /No encontramos ese jugador/);
-    assert.equal(r.url, '/pase/');
+    assert.deepEqual(r.urls, [], 'la dirección no se toca');
   });
 
   test('un enlace a un jugador que no existe no borra el código propio', async () => {
     const r = await abrir(json(404, { error: 'No encontramos ese jugador.' }), '?q=V-0007');
     assert.equal(r.recordado, 'V-0012');
     assert.match(r.texto, /No encontramos ese jugador/);
+    assert.deepEqual(r.urls, ['/pase/'], 'el ?q= del enlace se borra de la barra');
+  });
+
+  test('un enlace con ?q= y campañas: se borra solo el ?q= y el código no vuelve a la dirección', async () => {
+    const r = await abrir(json(200, {
+      alias: '@ana***', code: 'V-0012', season: { stamps: 0, cardsCompleted: 0, rank: null }, storyThisWeek: { used: false, rewardPending: false },
+      card: null, program: { start: '2026-12-03', end: '2027-01-12' },
+    }), '?q=V-0012&utm_source=instagram');
+    assert.equal(r.recordado, 'V-0012');
+    assert.deepEqual(r.urls, ['/pase/?utm_source=instagram']);
   });
 
   test('200: pinta el pase', async () => {
@@ -689,5 +955,6 @@ describe('pase.js distingue un fallo del servicio de un jugador inexistente', ()
     assert.equal(r.recordado, 'V-0012');
     assert.match(r.texto, />Comida</);
     assert.doesNotMatch(r.texto, /undefined|NaN|Invalid/);
+    assert.deepEqual(r.urls, [], 'consultar no escribe el código en la dirección');
   });
 });

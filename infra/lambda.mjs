@@ -1,48 +1,26 @@
-// Entrada de la API en AWS: API Gateway (HTTP API, payload 2.0) -> api/worker.js.
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+// Entrada de la API en AWS: API Gateway (HTTP API, payload 2.0) -> api/worker.js, con la tabla
+// de DynamoDB del entorno (DB_TABLA). Cada petición lee y escribe directo en la tabla.
 import { timingSafeEqual } from 'node:crypto';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { crearInstancia } from './base.mjs';
+import { conRegistro } from '../api/mesa.js';
+import worker from '../api/worker.js';
+import { crearMesaDynamo } from './dynamo.mjs';
 import { recibirEvento } from './evento.mjs';
 
-const s3 = new S3Client({});
-const { DB_BUCKET: Bucket, ORIGEN_SECRETO, PROGRAM_START, PROGRAM_END, SETUP_KEY } = process.env;
-const Key = 'pase.sqlite';
+const { DB_TABLA, ORIGEN_SECRETO, PROGRAM_START, PROGRAM_END, SETUP_KEY } = process.env;
+// `cupos`: límites de la consulta pública, en la memoria de esta Lambda.
+const mesa = crearMesaDynamo(DB_TABLA);
+const cupos = new Map();
 
-const almacen = {
-  async leer(etag) {
-    try {
-      const r = await s3.send(new GetObjectCommand({ Bucket, Key, IfNoneMatch: etag || undefined }));
-      return { etag: r.ETag, commit: r.Metadata?.commit, datos: await r.Body.transformToByteArray() };
-    } catch (err) {
-      if (err.$metadata?.httpStatusCode === 304) return { igual: true };
-      if (err.name === 'NoSuchKey') return null; // primera vez: la base se crea sola
-      throw err;
-    }
-  },
-  async guardar(datos, etag, commit) {
-    try {
-      const r = await s3.send(
-        new PutObjectCommand({
-          Bucket, Key, Body: datos, Metadata: { commit }, ContentType: 'application/vnd.sqlite3',
-          ...(etag ? { IfMatch: etag } : { IfNoneMatch: '*' }),
-        }),
-      );
-      return r.ETag;
-    } catch (err) {
-      if ([409, 412].includes(err.$metadata?.httpStatusCode)) return null;
-      throw err;
-    }
-  },
-};
-
-const atender = crearInstancia({
-  almacen,
-  archivo: join(tmpdir(), 'pase.sqlite'), // /tmp en la Lambda
-  migraciones: join(import.meta.dirname, '../migrations'),
-  env: { PROGRAM_START, PROGRAM_END, SETUP_KEY },
-});
+/** Corre la API. Las líneas de borrado solo se escriben si la respuesta salió bien y se borró algo. */
+async function atender(peticion) {
+  const avisos = [];
+  const registro = conRegistro(mesa);
+  const res = await worker.fetch(peticion, {
+    PROGRAM_START, PROGRAM_END, SETUP_KEY, DB: { mesa: registro, cupos }, alGuardar: (aviso) => avisos.push(aviso),
+  });
+  if (res.ok && registro.escribio) for (const aviso of avisos) console.log(JSON.stringify(aviso));
+  return res;
+}
 
 function secretoValido(valor) {
   const a = Buffer.from(String(valor || ''));

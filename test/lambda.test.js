@@ -1,45 +1,32 @@
 // Prueba la entrada de la API en AWS (infra/lambda.mjs) sin conectarse a nada.
-// @aws-sdk ya viene en la Lambda y no se instala aquí: se cambia por un S3 simulado en memoria.
+// La tabla de DynamoDB (infra/dynamo.mjs) se cambia por la tabla en memoria, con fallos a pedido.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { after, beforeEach, describe, test } from 'node:test';
+import { beforeEach, describe, test } from 'node:test';
+import { Conflicto, MesaMemoria } from '../api/mesa.js';
 
 const SECRETO = 'secreto-de-prueba-de-32-caracteres';
-const carpeta = mkdtempSync(join(tmpdir(), 'void-lambda-'));
 Object.assign(process.env, {
-  TMPDIR: carpeta, DB_BUCKET: 'base', ORIGEN_SECRETO: SECRETO, SETUP_KEY: 'clave-de-prueba',
+  DB_TABLA: 'pase', ORIGEN_SECRETO: SECRETO, SETUP_KEY: 'clave-de-prueba',
   PROGRAM_START: '2026-12-03', PROGRAM_END: '2027-01-12',
 });
-after(() => rmSync(carpeta, { recursive: true, force: true }));
 
-// ── S3 simulado: un solo archivo, con las mismas reglas de If-Match ──
-const s3 = { objeto: null, version: 0, pedidos: [], fallo: null, respuestaPerdida: null };
-const errorS3 = (name, httpStatusCode) => Object.assign(new Error(name), { name, $metadata: { httpStatusCode } });
-globalThis.s3Simulado = async ({ tipo, entrada }) => {
-  s3.pedidos.push(tipo);
-  if (s3.fallo) s3.fallo(tipo);
-  if (tipo === 'Get') {
-    if (!s3.objeto) throw errorS3('NoSuchKey', 404);
-    if (entrada.IfNoneMatch === s3.objeto.ETag) throw errorS3('304', 304);
-    return { ...s3.objeto, Body: { transformToByteArray: async () => s3.objeto.datos } };
-  }
-  const calza = s3.objeto ? entrada.IfMatch === s3.objeto.ETag : entrada.IfNoneMatch === '*';
-  if (!calza) throw errorS3('PreconditionFailed', 412);
-  s3.objeto = { ETag: `"${++s3.version}"`, Metadata: entrada.Metadata, datos: entrada.Body };
-  s3.respuestaPerdida?.();
-  return { ETag: s3.objeto.ETag };
-};
-const SDK = `
-  export class S3Client { send(c) { return globalThis.s3Simulado(c); } }
-  export class GetObjectCommand { tipo = 'Get'; constructor(e) { this.entrada = e; } }
-  export class PutObjectCommand { tipo = 'Put'; constructor(e) { this.entrada = e; } }`;
+// ── Tabla simulada: anota cada operación y puede fallar a pedido ──
+const tabla = { mesa: new MesaMemoria(), pedidos: [], fallo: null };
+const errorAws = (name) => Object.assign(new Error(name), { name, $metadata: { httpStatusCode: 500 } });
+const simulada = new Proxy({}, {
+  get: (_, metodo) => async (...args) => {
+    tabla.pedidos.push(metodo);
+    tabla.fallo?.(metodo);
+    return tabla.mesa[metodo](...args);
+  },
+});
+globalThis.tablaSimulada = simulada;
+const DYNAMO = 'export const crearMesaDynamo = () => globalThis.tablaSimulada;';
 registerHooks({
   resolve: (nombre, contexto, seguir) =>
-    nombre === '@aws-sdk/client-s3'
-      ? { url: `data:text/javascript,${encodeURIComponent(SDK)}`, shortCircuit: true }
+    nombre === './dynamo.mjs' && contexto.parentURL?.endsWith('/infra/lambda.mjs')
+      ? { url: `data:text/javascript,${encodeURIComponent(DYNAMO)}`, shortCircuit: true }
       : seguir(nombre, contexto),
 });
 const { handler } = await import('../infra/lambda.mjs');
@@ -54,7 +41,7 @@ function pedir(method, rawPath, { headers = {}, body, cuerpo /* ya en base64 */ 
 }
 
 describe('infra/lambda.mjs', () => {
-  beforeEach(() => { s3.pedidos = []; s3.fallo = null; s3.respuestaPerdida = null; });
+  beforeEach(() => { tabla.pedidos = []; tabla.fallo = null; });
 
   test('sin el secreto de CloudFront no pasa nada, ni siquiera se lee la base', async () => {
     for (const valor of [undefined, '', 'otro', `${SECRETO}x`, SECRETO.replace(/.$/, 'X')]) {
@@ -64,18 +51,17 @@ describe('infra/lambda.mjs', () => {
         assert.equal(typeof JSON.parse(r.body).error, 'string');
       }
     }
-    assert.deepEqual(s3.pedidos, []);
+    assert.deepEqual(tabla.pedidos, []);
   });
 
-  test('la primera petición crea la base; las siguientes no la vuelven a subir', async () => {
+  test('las consultas públicas solo leen; nada se escribe sin necesidad', async () => {
     const r = await pedir('GET', '/api/pase/programa');
     assert.equal(r.statusCode, 200);
     assert.equal(JSON.parse(r.body).start, '2026-12-03');
     assert.equal(r.headers['cache-control'], 'no-store');
-    assert.deepEqual(s3.pedidos, ['Get', 'Put']);
-    s3.pedidos = [];
-    assert.equal((await pedir('GET', '/api/pase/programa')).statusCode, 200);
-    assert.deepEqual(s3.pedidos, ['Get']);
+    assert.deepEqual(tabla.pedidos, [], 'el programa sale de la configuración');
+    assert.equal((await pedir('GET', '/api/pase/ranking')).statusCode, 200);
+    assert.ok(!tabla.pedidos.includes('escribir'));
   });
 
   test('CORS: solo /api/pase/* y solo para los dominios propios', async () => {
@@ -98,7 +84,7 @@ describe('infra/lambda.mjs', () => {
     assert.equal(publica.headers['access-control-allow-origin'], origin);
     assert.equal(publica.headers['access-control-allow-credentials'], undefined);
     assert.deepEqual((await pedir('OPTIONS', '/api/staff/login', { headers: { origin } })).headers, {});
-    assert.deepEqual(s3.pedidos, []);
+    assert.deepEqual(tabla.pedidos, []);
   });
 
   test('un 403 de la API sale como 422, con su mensaje', async () => {
@@ -107,16 +93,16 @@ describe('infra/lambda.mjs', () => {
     assert.match(JSON.parse(r.body).error, /clave/);
   });
 
-  test('si S3 falla responde 503 y luego se recupera', async (t) => {
+  test('si DynamoDB falla responde un error sin detalles y luego se recupera', async (t) => {
     const registro = t.mock.method(console, 'error', () => {});
-    s3.fallo = () => { throw errorS3('InternalError', 500); };
-    const r = await pedir('GET', '/api/pase/programa');
-    assert.equal(r.statusCode, 503);
+    tabla.fallo = () => { throw errorAws('InternalServerError'); };
+    const r = await pedir('GET', '/api/pase/ranking');
+    assert.equal(r.statusCode, 500);
     assert.equal(typeof JSON.parse(r.body).error, 'string');
-    assert.ok(!r.body.includes('InternalError'), 'el detalle del error no sale al público');
+    assert.ok(!r.body.includes('InternalServerError'), 'el detalle del error no sale al público');
     assert.equal(registro.mock.callCount(), 1);
-    s3.fallo = null;
-    assert.equal((await pedir('GET', '/api/pase/programa')).statusCode, 200);
+    tabla.fallo = null;
+    assert.equal((await pedir('GET', '/api/pase/ranking')).statusCode, 200);
   });
 
   test('/api/evento cuenta los tipos de la lista con una línea JSON y sin abrir la base', async (t) => {
@@ -134,7 +120,7 @@ describe('infra/lambda.mjs', () => {
     });
     assert.equal(enBase64.statusCode, 204);
     assert.deepEqual(registro.mock.calls.map((c) => JSON.parse(c.arguments[0])), [...tipos, 'pase'].map((tipo) => ({ evento: 'clic', tipo })));
-    assert.deepEqual(s3.pedidos, []);
+    assert.deepEqual(tabla.pedidos, []);
   });
 
   test('/api/evento rechaza lo demás y no lo escribe en el registro', async (t) => {
@@ -148,7 +134,7 @@ describe('infra/lambda.mjs', () => {
     assert.equal((await pedir('POST', '/api/evento', { body: { tipo: 'pase' }, headers: { 'content-type': 'text/plain' } })).statusCode, 400);
     assert.equal((await pedir('GET', '/api/evento')).statusCode, 405);
     assert.equal(registro.mock.callCount(), 0);
-    assert.deepEqual(s3.pedidos, []);
+    assert.deepEqual(tabla.pedidos, []);
   });
 
   test('cada borrado deja una línea en el registro, sin datos personales y solo si quedó guardado', async (t) => {
@@ -166,7 +152,7 @@ describe('infra/lambda.mjs', () => {
       registro.mock.resetCalls();
       return l;
     };
-    const fallarPut = (veces, error) => { s3.fallo = (tipo) => { if (tipo === 'Put' && veces-- > 0) throw error; }; };
+    const fallarEscritura = (veces, error) => { tabla.fallo = (m) => { if (m === 'escribir' && veces-- > 0) throw error; }; };
 
     const { staff } = await panel('POST', 'setup', { setupKey: 'clave-de-prueba', name: 'Ana', initials: 'AN', pin: '482915' });
     const alta = async (n) => (await panel('POST', 'jugadores', { name: `Secreto ${n}`, phone: `300000000${n}`, consent: true })).player;
@@ -175,27 +161,24 @@ describe('infra/lambda.mjs', () => {
     const [uno, dos] = [await alta(1), await alta(2)];
     const base = { evento: 'borrado', fecha: '2026-12-10T20:00:00.000Z', empleado: staff.id };
 
-    // Código de otro, o S3 caído: no se borró nada.
+    // Código de otro, o DynamoDB caído: no se borró nada y no queda línea.
     assert.equal((await borrar({ ...uno, code: dos.code })).estado, 400);
-    fallarPut(1, errorS3('InternalError', 500));
-    assert.equal((await borrar(uno)).estado, 503);
-    s3.fallo = null;
+    fallarEscritura(1, errorAws('InternalServerError'));
+    assert.equal((await borrar(uno)).estado, 500);
+    tabla.fallo = null;
     assert.equal((await panel('GET', `jugadores/${uno.id}`)).estado, 200, 'sigue ahí');
     assert.deepEqual(lineas(), []);
 
-    // Otra caja escribió primero dos veces: la petición se repite, la línea sale una vez.
-    fallarPut(2, errorS3('PreconditionFailed', 412));
-    s3.pedidos = [];
+    // Otra caja escribió primero dos veces: se repite con datos nuevos y la línea sale una vez.
+    fallarEscritura(2, new Conflicto([0]));
+    tabla.pedidos = [];
     assert.equal((await borrar(uno)).estado, 200);
-    assert.equal(s3.pedidos.filter((p) => p === 'Put').length, 3);
+    assert.equal(tabla.pedidos.filter((p) => p === 'escribir').length, 3);
     assert.deepEqual(lineas(), [{ ...base, tipo: 'jugador', codigo: uno.code }]);
+    assert.equal((await borrar(uno)).estado, 404);
 
-    // La subida quedó, pero se perdió la respuesta: el borrado sí ocurrió.
-    s3.respuestaPerdida = () => { throw errorS3('TimeoutError', 500); };
     assert.equal((await borrar(dos)).estado, 200);
-    s3.respuestaPerdida = null;
     assert.deepEqual(lineas(), [{ ...base, tipo: 'jugador', codigo: dos.code }]);
-    assert.equal((await borrar(dos)).estado, 404);
 
     assert.equal((await panel('POST', `historias/${historia.story.id}/borrar-cuenta`)).estado, 200);
     assert.deepEqual(lineas(), [{ ...base, tipo: 'historia', id: historia.story.id }]);
@@ -203,9 +186,12 @@ describe('infra/lambda.mjs', () => {
     assert.deepEqual(lineas(), [], 'ya estaba borrada');
 
     assert.equal((await panel('POST', 'datos/borrar', { confirm: 'BORRAR TODO' })).estado, 409, 'en temporada');
+    await alta(3);
     t.mock.timers.setTime(new Date('2027-01-20T20:00:00Z').getTime());
     await panel('POST', 'login', { initials: 'AN', pin: '482915' });
-    await alta(3);
+    const tarde = await panel('POST', 'jugadores', { name: 'Secreto 4', phone: '3000000004', consent: true });
+    assert.equal(tarde.estado, 409, 'después de la temporada no se registran jugadores');
+    assert.match(tarde.error, /terminó el 12 de enero de 2027/);
     assert.equal((await panel('POST', 'datos/borrar', { confirm: 'BORRAR TODO' })).jugadores, 1);
     assert.deepEqual(lineas(), [{ ...base, fecha: '2027-01-20T20:00:00.000Z', tipo: 'temporada' }]);
     assert.equal((await panel('POST', 'datos/borrar', { confirm: 'BORRAR TODO' })).jugadores, 0);

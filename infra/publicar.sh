@@ -91,18 +91,19 @@ aws cloudformation update-termination-protection --stack-name "$DATOS" --enable-
 
 # ---------- 4. Página y API ----------
 echo "→ $WEB (ya existe: $HAY_WEB; la primera vez tarda unos 5 minutos)"
-PARAMS=(Entorno="$ENTORNO" BaseBucket="$(salida "$DATOS" BaseBucket)" OrigenSecreto="$ORIGEN_SECRETO" SetupKey="$SETUP_KEY"
+PARAMS=(Entorno="$ENTORNO" TablaPase="$(salida "$DATOS" TablaPase)" OrigenSecreto="$ORIGEN_SECRETO" SetupKey="$SETUP_KEY"
   TemporadaInicio="$INICIO" TemporadaFin="$FIN")
 if [ -n "${DOMINIO+x}" ]; then PARAMS+=(Dominio="$DOMINIO"); fi
 if [ -n "${CERTIFICADO_ARN+x}" ]; then PARAMS+=(CertificadoArn="$CERTIFICADO_ARN"); fi
 desplegar web "$WEB" "${PARAMS[@]}"
 
-echo "→ Código de la API (las migraciones nuevas se aplican solas)"
+echo "→ Código de la API"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 # package.json: Node necesita saber que api/*.js son módulos.
 echo '{"type":"module"}' > "$TMP/package.json"
-mkdir "$TMP/infra"; cp infra/lambda.mjs infra/base.mjs infra/evento.mjs "$TMP/infra/"; cp -R api migrations "$TMP/"
-(cd "$TMP" && zip -qrX api.zip package.json api migrations infra -x '*.DS_Store')
+# @aws-sdk ya viene en la Lambda: el zip lleva solo nuestro código.
+mkdir "$TMP/infra"; cp infra/lambda.mjs infra/dynamo.mjs infra/evento.mjs "$TMP/infra/"; cp -R api "$TMP/"
+(cd "$TMP" && zip -qrX api.zip package.json api infra -x '*.DS_Store')
 FUNCION=$(salida "$WEB" FuncionNombre)
 aws lambda update-function-code --function-name "$FUNCION" --zip-file "fileb://$TMP/api.zip" >/dev/null
 aws lambda wait function-updated-v2 --function-name "$FUNCION"

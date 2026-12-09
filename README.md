@@ -17,7 +17,7 @@ Incluye el **Pase VOID**: `/pase` para los clientes y `/staff` para el equipo.
 | `fotos-galeria/` | Fotos de la galería |
 | `public/` | Archivos que se publican tal cual: imágenes, videos, cabeceras |
 | `web/` | El resto de la página (Astro): `pages`, `components`, `styles`, `scripts` |
-| `api/`, `migrations/` | Reglas y base de datos del Pase VOID ([detalle](docs/pase-void.md)) |
+| `api/` | Reglas y datos del Pase VOID, sobre DynamoDB ([detalle](docs/pase-void.md)) |
 | `infra/` | Todo lo de AWS ([guía](infra/README.md)) |
 | `herramientas/` | Scripts de Python que generan la galería, los dibujos pixelados y el QR de privacidad |
 | `test/` | Pruebas automáticas |
@@ -233,6 +233,36 @@ filter @message like /"evento":"clic"/
 Por día: cambia la tercera línea por `| stats count(*) as total by bin(1d), clic` y quita la última (el
 día se corta a las 7 p. m. de Colombia). Los registros duran **30 días**: anota los totales cada mes.
 Son aproximados: hay navegadores que bloquean estos avisos.
+
+### Google Analytics 4
+
+Visitas por página y por sección, en <https://analytics.google.com>. El ID va **solo** en
+`config/analitica.json` (`{ "ga4": "G-XXXXXXXXXX" }`); vacío, no carga en ninguna página. Con el ID,
+`/privacidad/` lo cuenta sola. Va solo en las páginas públicas: el panel `/staff/` **nunca** lo carga
+(muestra datos de clientes) y su CSP no abre nada de afuera. Solo mide en `voidarcadecy.com`: para
+probar en tu computador o en `prueba`, abre la página con `?ga_debug=1` (vale para esa pestaña;
+`?ga_debug=0` lo quita) y mira GA4 → Administrar → DebugView. Todo está en `web/scripts/analitica.js`.
+
+La propiedad es **Void Arcade - voidarcadecy.com** (flujo web `voidarcadecy.com`, ID `G-4HPWH3R8CC`,
+hora de Colombia, pesos). En su medición mejorada están apagados los cambios de página por historial y
+las búsquedas en el sitio (`/pase/?q=` es un código, un teléfono o un @): no los prendas.
+
+La vista de página no es la automática de Google (esa lee la dirección real): `analitica.js` la manda a
+mano con la dirección y la página de origen limpias: la dirección va sin consulta (salvo las campañas
+`utm_*` y `gclid`) ni ancla, y el origen va sin consulta ni ancla, campañas incluidas.
+Además, `/pase/` nunca escribe el código en la barra: un enlace con `?q=` se lee y se borra en seguida, y
+el botón "Compartir" arma su propio enlace.
+
+| Evento | Parámetros | Cuándo |
+|---|---|---|
+| `page_view` | | Cada página pública. La dirección y el origen van sin `?q=` ni `#…` |
+| `ver_seccion` | `seccion` (`tarifas`, `menu`, `reservas`…) | Portada: la primera vez que se ve cada sección |
+| `clic_contacto` | `tipo` (`whatsapp`, `llamar`, `llegar`, `pase`, `reserva`) | Los mismos clics de arriba |
+| `consulta_pase` | `resultado` (`ok`, `no_encontrado`, `error`), `origen` | Cada consulta en `/pase/` |
+
+Para ver `seccion`, `tipo`, `resultado` y `origen` en los informes, créalos una vez en Administrar →
+Definiciones personalizadas como dimensiones de evento. Nunca se manda un dato de la persona: si agregas
+un evento, tampoco.
 
 ## Que Google te encuentre
 

@@ -1,44 +1,41 @@
 // Servidor local de producción, sin AWS: la página ya construida (dist/) + la API con
-// varias "Lambdas" que comparten una base en memoria con las mismas reglas de S3 (If-Match).
+// varias "Lambdas" que comparten una tabla en memoria con las mismas reglas que DynamoDB.
 // Usa las redirecciones y las CSP de web.yaml, así lo que fallaría en CloudFront falla aquí.
 //
 //   npm run preview                             -> construye y abre http://localhost:8788
 //   PORT=8790 DEV_NOW=2026-12-01 SETUP_KEY=clave-smoke node infra/local.mjs   (para test/smoke.mjs)
+//   DB_TABLA=void-arcade-prueba-pase node infra/local.mjs   -> contra una tabla real de DynamoDB
 //
-// Guarda la base en .wrangler/aws-local.sqlite salvo que uses DEV_NOW (pruebas: solo memoria).
+// Guarda la tabla en .wrangler/aws-local.json salvo que uses DEV_NOW (pruebas: solo memoria).
 // DIST=otra/carpeta sirve otra construcción.
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import temporada from '../config/temporada.json' with { type: 'json' };
-import { crearInstancia } from './base.mjs';
+import { conRegistro, MesaMemoria } from '../api/mesa.js';
+import worker from '../api/worker.js';
 import { crearRutas, cspDe } from './cloudfront.mjs';
 import { recibirEvento } from './evento.mjs';
 
 const RAIZ = join(import.meta.dirname, '..');
 const SITIO = resolve(RAIZ, process.env.DIST || 'dist');
 const PUERTO = Number(process.env.PORT || 8788);
-const DISCO = process.env.DEV_NOW ? null : join(RAIZ, '.wrangler', 'aws-local.sqlite');
+const DISCO = process.env.DEV_NOW || process.env.DB_TABLA ? null : join(RAIZ, '.wrangler', 'aws-local.json');
 const INSTANCIAS = Number(process.env.INSTANCIAS || 6);
 
-let objeto = DISCO && existsSync(DISCO) ? { etag: 'v0', datos: readFileSync(DISCO) } : null;
-let version = 0;
-const pausa = () => new Promise((r) => setTimeout(r, Math.random() * 8)); // red simulada
-const almacen = {
-  async leer(etag) {
-    await pausa();
-    if (objeto && etag === objeto.etag) return { igual: true };
-    return objeto && { ...objeto };
-  },
-  async guardar(datos, etag, commit) {
-    await pausa();
-    if ((objeto?.etag ?? null) !== etag) return null;
-    objeto = { etag: `v${++version}`, datos, commit };
-    if (DISCO) { mkdirSync(join(RAIZ, '.wrangler'), { recursive: true }); writeFileSync(DISCO, datos); }
-    return objeto.etag;
-  },
-};
+async function crearMesa() {
+  if (process.env.DB_TABLA) {
+    const { crearMesaDynamo } = await import('./dynamo.mjs');
+    console.log(`Tabla de DynamoDB: ${process.env.DB_TABLA}`);
+    return crearMesaDynamo(process.env.DB_TABLA);
+  }
+  return new MesaMemoria({
+    datos: DISCO && existsSync(DISCO) ? JSON.parse(readFileSync(DISCO, 'utf8')) : [],
+    alCambiar: DISCO && ((m) => { mkdirSync(join(RAIZ, '.wrangler'), { recursive: true }); writeFileSync(DISCO, JSON.stringify(m.volcar())); }),
+    latencia: 8, // red simulada: con varias Lambdas a la vez aparecen los cruces
+  });
+}
+const mesa = await crearMesa();
 
 let { SETUP_KEY } = process.env;
 if (!SETUP_KEY && existsSync(join(RAIZ, '.dev.vars'))) {
@@ -50,9 +47,18 @@ const env = {
   PROGRAM_START: process.env.PROGRAM_START || temporada.inicio,
   PROGRAM_END: process.env.PROGRAM_END || temporada.fin,
 };
-const carpeta = mkdtempSync(join(tmpdir(), 'void-pase-'));
-const libres = Array.from({ length: INSTANCIAS }, (_, i) =>
-  crearInstancia({ almacen, env, archivo: join(carpeta, `${i}.sqlite`), migraciones: join(RAIZ, 'migrations') }));
+
+// Cada "Lambda" atiende una petición a la vez y tiene sus propios cupos (como en AWS).
+const libres = Array.from({ length: INSTANCIAS }, () => {
+  const cupos = new Map();
+  return async (req) => {
+    const avisos = [];
+    const registro = conRegistro(mesa);
+    const res = await worker.fetch(req, { ...env, DB: { mesa: registro, cupos }, alGuardar: (a) => avisos.push(a) });
+    if (res.ok && registro.escribio) for (const aviso of avisos) console.log(JSON.stringify(aviso));
+    return res;
+  };
+});
 const cola = [];
 async function atender(req) {
   const inst = libres.pop() || (await new Promise((r) => cola.push(r)));

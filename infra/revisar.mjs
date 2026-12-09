@@ -17,6 +17,7 @@ const exigir = (bien, texto) => bien || fallas.push(texto);
 const TIPOS = {
   'S3::Bucket': ['BucketName', 'Tags'],
   'S3::BucketPolicy': [null, null],
+  'DynamoDB::Table': ['TableName', 'Tags'],
   'ResourceGroups::Group': ['Name', 'Tags'],
   'Budgets::Budget': ['BudgetName', 'ResourceTags'],
   'IAM::Role': ['RoleName', 'Tags'],
@@ -50,7 +51,7 @@ for (const parte of ['datos', 'web']) {
         exigir(re.test(t), `${id}: falta la etiqueta ${re.source.split('(')[0]}`);
       }
     }
-    if (parte === 'datos' && tipo.startsWith('S3::')) {
+    if (parte === 'datos' && (tipo.startsWith('S3::') || tipo.startsWith('DynamoDB::'))) {
       exigir(/^    DeletionPolicy: RetainExceptOnCreate\n    UpdateReplacePolicy: Retain$/m.test(texto), `${id}: debe conservarse (RetainExceptOnCreate y Retain)`);
     }
     if (tipo === 'ResourceGroups::Group') {

@@ -4,7 +4,7 @@
    2. Cierra el menú del celular y abre los plegables en pantallas anchas.
    3. Quita el botón flotante de WhatsApp de encima de los textos y los campos.
    4. Recuerda "Pausar el movimiento" y detiene lo que no está en pantalla.
-   5. Cuenta clics, sin cookies ni datos de la persona.
+   5. Cuenta clics, sin datos de la persona (también en Google Analytics).
    6. Clips de video de "El lugar": se descargan y reproducen solo en pantalla.
    Sin dependencias. Si este archivo no carga, la página sigue funcionando:
    el contador queda oculto y el menú abre igual (es un <details>).
@@ -154,9 +154,12 @@
   }
 
   /* ---------- 5. Conteo de clics ----------
-     Solo el tipo de botón, sin cookies ni datos de la persona (/privacidad/). Lo recibe
-     infra/lambda.mjs. Si falla, no pasa nada. scripts/reservas.js avisa con "void:evento". */
+     Nuestro conteo lleva solo el tipo de botón, sin cookies ni datos de la persona. Lo recibe
+     infra/lambda.mjs. Si Google Analytics está activo, también le llega (evento clic_contacto con
+     "tipo"), con su cookie, como dice /privacidad/.
+     Si falla, no pasa nada. scripts/reservas.js avisa con "void:evento". */
   var contar = function (tipo) {
+    if (window.voidAnalitica) window.voidAnalitica.medir('clic_contacto', { tipo: tipo });
     try {
       navigator.sendBeacon('/api/evento', new Blob([JSON.stringify({ tipo: tipo })], { type: 'application/json' }));
     } catch (e) { /* navegador sin sendBeacon */ }

@@ -4,12 +4,15 @@
    2. Consulta por teléfono, @instagram o código (POST /api/pase/consulta { q }:
       el teléfono y el Instagram nunca viajan en la URL)
       - Se recuerda en este dispositivo (localStorage, solo el código V-0000).
-      - La URL acepta ?q= para compartir; tras consultar se reescribe con el
-        código, nunca con el teléfono ni el Instagram.
+      - La URL acepta ?q= para compartir: se lee para consultar y se borra de
+        la barra en seguida. El código nunca se escribe en la dirección; el
+        botón Compartir arma su propio enlace.
    3. Ranking Top 10 (GET /api/pase/ranking)
    La dirección de la API y las fechas de la temporada llegan en los data-* de
    #consulta (salen de web/data/negocio.ts y config/temporada.json).
    Sin dependencias. El contrato de la API está en docs/pase-void.md.
+   Google Analytics (scripts/analitica.js) solo recibe si la consulta salió bien,
+   no encontró al jugador o falló: nunca lo que se escribió ni el código.
    ========================================================================== */
 (function () {
   'use strict';
@@ -117,10 +120,16 @@
     borrar: function () { try { localStorage.removeItem(CLAVE); } catch (e) { /* modo privado */ } }
   };
 
-  function ponerQEnUrl(valor) {
-    if (!window.history || !history.replaceState) return;
-    var url = location.pathname + (valor ? '?q=' + encodeURIComponent(valor) : '') + location.hash;
-    history.replaceState(null, '', url);
+  // Borra ?q= de la barra (deja lo demás, como las campañas): así el código no queda en el
+  // historial ni como página de origen de la siguiente visita.
+  function quitarQDeUrl() {
+    try {
+      var params = new URLSearchParams(location.search);
+      if (!params.has('q')) return;
+      params.delete('q');
+      var resto = params.toString();
+      history.replaceState(history.state, '', location.pathname + (resto ? '?' + resto : '') + location.hash);
+    } catch (e) { /* navegador viejo: se queda como está */ }
   }
 
   // Vacía = la API está en este mismo sitio. Se define al construir con PUBLIC_API_PASE.
@@ -236,10 +245,13 @@
       ocupado(false);
 
       var caido = servicioCaido(r);
+      var noExiste = !caido && (r.status === 404 || r.status === 400);
+      if (window.voidAnalitica) {
+        window.voidAnalitica.medir('consulta_pase', { resultado: r.ok && !caido ? 'ok' : noExiste ? 'no_encontrado' : 'error', origen: origen });
+      }
       if (r.ok && !caido) {
         estado.actual = r.data;
         memoria.guardar(r.data.code);
-        ponerQEnUrl(r.data.code);
         input.value = r.data.code;
         recordado.hidden = origen !== 'memoria';
         pintarPase(r.data);
@@ -251,11 +263,7 @@
 
       // Solo se olvida lo guardado si la API contestó que ESE jugador no existe: un enlace ajeno
       // dañado no borra el código propio.
-      var noExiste = !caido && (r.status === 404 || r.status === 400);
       if (noExiste && memoria.leer() === q.toUpperCase()) memoria.borrar();
-      // La URL nunca debe apuntar a un pase distinto del que se buscó. Si falló el servicio o la
-      // red, el código se deja para poder recargar (un teléfono o un @ nunca quedan en la URL).
-      ponerQEnUrl(!noExiste && /^v[-\s]?\d+$/i.test(q) ? q : '');
       estado.actual = null;
       marcarEnRanking();
       recordado.hidden = true;
@@ -501,7 +509,6 @@
       consultar(estado.actual.code, 'actualizar');
     } else if (accion === 'no-soy-yo') {
       memoria.borrar();
-      ponerQEnUrl('');
       estado.pidiendo++;
       estado.actual = null;
       seccion.hidden = true;
@@ -618,10 +625,13 @@
 
   /* ---------- Arranque ---------- */
 
-  cargarRanking();
-
+  // Un enlace compartido (?q=V-0012): se lee y se borra de la barra antes de cualquier otra cosa.
   var desdeUrl = null;
   try { desdeUrl = new URLSearchParams(location.search).get('q'); } catch (e) { /* navegador viejo */ }
+  quitarQDeUrl();
+
+  cargarRanking();
+
   if (desdeUrl && desdeUrl.trim()) {
     input.value = desdeUrl.trim();
     consultar(desdeUrl, 'enlace');

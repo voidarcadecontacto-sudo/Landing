@@ -111,7 +111,7 @@ export function mensajeFueraDeTemporada(hoy, inicio, fin) {
   if (hoy < inicio) {
     return `El Pase VOID arranca el ${fechaLarga(inicio)}. Antes de esa fecha no se registran sellos, canjes ni historias.`;
   }
-  return `La temporada del Pase VOID terminó el ${fechaLarga(fin)}. Ya no se registran sellos, canjes ni historias.`;
+  return `La temporada del Pase VOID terminó el ${fechaLarga(fin)}. Ya no se registran jugadores, sellos, canjes ni historias.`;
 }
 
 // ── Normalización de datos de contacto ─────────────────────────────────────
@@ -467,21 +467,49 @@ export function vencimientoHoraHistoria(fechaVisita) {
   return sumarDias(fechaVisita, DIAS_VIGENCIA_HORA_HISTORIA);
 }
 
-/** 'usada' | 'vencida' | 'pendiente'. */
+/**
+ * Historia sin dueño: se borraron sus datos (el @ de alguien sin pase, o el jugador). Toda historia
+ * nace con un jugador o con un @, así que sin ninguno de los dos ya nadie puede reclamar su hora.
+ */
+export function historiaSinDueno(historia) {
+  return historia.player_id == null && historia.ig == null;
+}
+
+/**
+ * 'usada' | 'borrada' | 'vencida' | 'pendiente'. 'borrada': sus datos se borraron antes de usar la
+ * hora gratis; ya no cuenta como pendiente y no se puede marcar usada.
+ */
 export function estadoHistoria(historia, hoy) {
   if (historia.used_at) return 'usada';
+  if (historiaSinDueno(historia)) return 'borrada';
   if (hoy > historia.expires_on) return 'vencida';
   return 'pendiente';
 }
 
-/** ¿Se puede anular este sello? Admin siempre; cajero solo los suyos del mismo día. */
-export function evaluarAnulacion({ sello, staff, hoy }) {
-  if (sello.voided_at) return rechazo(409, 'Este sello ya estaba anulado.');
-  if (staff.role === 'admin') return OK;
-  if (sello.staff_id !== staff.id || sello.visit_date !== hoy) {
-    return rechazo(403, 'Solo puedes anular sellos que pusiste tú hoy. Para los demás, pídele a un admin.');
+/**
+ * ¿Anular un sello deja sin respaldo un premio ya entregado en su tarjeta? `validos`: sellos no
+ * anulados de la tarjeta, contando este. `tiers`: premios canjeados en la tarjeta (3 y/o 5).
+ * Si se entregó el de 5, la tarjeta no puede bajar de 5 sellos; si se entregó el de 3, de 3.
+ */
+export function evaluarAnulacionPremios({ validos, tiers }) {
+  for (const tier of [5, 3]) {
+    if (tiers.some((t) => Number(t) === tier) && validos - 1 < tier) {
+      return rechazo(409, `No se puede anular: el premio de ${tier} sellos ya se entregó con este sello.`);
+    }
   }
   return OK;
+}
+
+/**
+ * ¿Se puede anular este sello? Admin siempre; cajero solo los suyos del mismo día. Nadie puede
+ * dejar un premio canjeado sin los sellos que lo respaldan (`validos` y `tiers` de su tarjeta).
+ */
+export function evaluarAnulacion({ sello, staff, hoy, validos = null, tiers = [] }) {
+  if (sello.voided_at) return rechazo(409, 'Este sello ya estaba anulado.');
+  if (staff.role !== 'admin' && (sello.staff_id !== staff.id || sello.visit_date !== hoy)) {
+    return rechazo(403, 'Solo puedes anular sellos que pusiste tú hoy. Para los demás, pídele a un admin.');
+  }
+  return validos === null ? OK : evaluarAnulacionPremios({ validos, tiers });
 }
 
 // ── Ranking y métricas ─────────────────────────────────────────────────────

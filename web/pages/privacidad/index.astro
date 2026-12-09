@@ -7,9 +7,12 @@ import Cabecera from '../../components/Cabecera.astro';
 import BotonWhatsApp from '../../components/BotonWhatsApp.astro';
 import { fechaLarga, legal, llamar, negocio, responsable, telefonoVisible, temporada } from '../../data/negocio';
 import { paginas } from '../../data/paginas';
+import analitica from '../../../config/analitica.json';
 
 const { calle, ciudad, departamento } = negocio.direccion;
 const mensaje = '¡Hola Void Arcade! Quiero consultar, corregir o borrar mis datos del Pase VOID.';
+// Con un ID en config/analitica.json la página carga Google Analytics: el texto lo dice solo.
+const conAnalitica = Boolean(analitica.ga4.trim());
 ---
 
 <Pagina pagina={paginas.privacidad}>
@@ -52,15 +55,31 @@ const mensaje = '¡Hola Void Arcade! Quiero consultar, corregir o borrar mis dat
       <p>Los datos están en servidores de Amazon Web Services, en Estados Unidos. Tu nombre completo, tu teléfono y tu Instagram solo los ve el equipo de Void Arcade, y cada persona entra con sus iniciales y su propio PIN.</p>
       <p>Los guardamos durante la temporada, del {fechaLarga(temporada.inicio)} al {fechaLarga(temporada.fin)}. Los borramos después, cuando cerremos los premios pendientes, y a más tardar el {fechaLarga(legal.borradoMaximo)}. Si nos lo pides, los borramos antes.</p>
       <p>Al borrarlos quitamos tu nombre, tu teléfono, tu Instagram y la estación donde jugaste. Para las cuentas del local quedan, sin esos datos, el número de la tarjeta, si era de un menor y las fechas de registro, tarjetas, sellos, premios e historias. Ese número ya no se puede consultar ni se le da a nadie más.</p>
-      <p>Las copias de seguridad guardan lo anterior unos 30 días más después de cada borrado y se eliminan solas.</p>
+      <p>Las copias de seguridad guardan lo anterior unos 35 días más después de cada borrado y se eliminan solas.</p>
 
       <h2>Tus derechos</h2>
       <p>Puedes conocer tus datos, corregirlos, pedir que los borremos, retirar tu autorización y pedir prueba de ella. Escríbenos por WhatsApp al {telefonoVisible} o ven a caja, con el número de tu tarjeta. Respondemos las consultas en máximo 10 días hábiles y los reclamos en máximo 15, como dice la ley. Si no quedas conforme, puedes quejarte ante la Superintendencia de Industria y Comercio.</p>
 
       <h2>En esta página web</h2>
       <ul class="rules">
-        <li><strong>Sin cookies para ti.</strong> Solo las usa el panel del equipo, para su ingreso.</li>
-        <li><strong>Clics.</strong> Contamos cuántas veces se tocan los botones de WhatsApp, llamar, cómo llegar, reservar y Pase VOID. Es solo un número: no anotamos quién fue.</li>
+        {
+          conAnalitica ? (
+            <Fragment>
+              <li><strong>Google Analytics.</strong> Contamos las visitas de forma anónima con Google Analytics: qué páginas y secciones se ven, qué botones se tocan, desde qué tipo de aparato y desde qué ciudad. Para eso tu navegador guarda cookies de Google Analytics. No le mandamos ningún dato del Pase VOID: ni tu nombre, ni tu teléfono, ni tu Instagram, ni el número de tu tarjeta, ni lo que escribes al consultar.</li>
+              <li><strong>Si no quieres que te cuenten.</strong> Bloquea las cookies de este sitio en la configuración de tu navegador o instala el <a href="https://tools.google.com/dlpage/gaoptout?hl=es" rel="noopener">complemento de inhabilitación de Google Analytics</a>. La página funciona igual.</li>
+              <li><strong>Otras cookies.</strong> Solo las usa el panel del equipo, para su ingreso.</li>
+            </Fragment>
+          ) : (
+            <li><strong>Sin cookies para ti.</strong> Solo las usa el panel del equipo, para su ingreso.</li>
+          )
+        }
+        {
+          conAnalitica ? (
+            <li><strong>Clics.</strong> Contamos cuántas veces se tocan los botones de WhatsApp, llamar, cómo llegar, reservar y Pase VOID. Nuestro conteo es solo un número, pero esos clics también le llegan a Google Analytics, como el resto de la visita y con su cookie.</li>
+          ) : (
+            <li><strong>Clics.</strong> Contamos cuántas veces se tocan los botones de WhatsApp, llamar, cómo llegar, reservar y Pase VOID. Es solo un número: no anotamos quién fue.</li>
+          )
+        }
         <li><strong>Reservas.</strong> El formulario arma un mensaje y lo mandas tú por WhatsApp. La página no lo guarda.</li>
         <li><strong>Panel del equipo.</strong> Si alguien falla el ingreso, guardamos su dirección IP para frenar abusos. Pasado un día, se borra con el siguiente ingreso del equipo.</li>
         <li><strong>En tu dispositivo.</strong> Tu navegador recuerda el número de la tarjeta que consultaste y si pausaste el movimiento. Se borra al limpiar los datos del navegador.</li>

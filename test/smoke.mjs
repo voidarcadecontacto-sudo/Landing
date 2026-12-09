@@ -410,12 +410,21 @@ async function main() {
   assert.ok(anulado.stamps.find((s) => s.id === selloHoy.id).voidedAt);
   assert.equal(anulado.today.stampsToday, 0, 'el sello anulado no cuenta en el día');
   esperar(await api('POST', `/api/staff/sellos/${selloHoy.id}/anular`, { cookie: admin, body: { reason: 'otra vez' } }), 409, 'anular dos veces');
-  esperar(
-    await api('POST', `/api/staff/sellos/${selloAdmin.id}/anular`, { cookie: admin, dia: sumarDias(H, 3), body: { reason: 'Prueba de admin' } }),
+  // La tarjeta del menor quedó con 3 sellos y el premio de 3 entregado: ni el admin la baja de 3.
+  const respaldo = await api('POST', `/api/staff/sellos/${selloAdmin.id}/anular`, { cookie: admin, dia: sumarDias(H, 3), body: { reason: 'Prueba de admin' } });
+  esperar(respaldo, 409, 'anular un sello que respalda un premio entregado');
+  assert.equal(respaldo.data.error, 'No se puede anular: el premio de 3 sellos ya se entregó con este sello.');
+  const otro = esperar(
+    await api('POST', '/api/staff/sellos', { cookie: cajero, dia: sumarDias(H, 2), body: { playerId: menorId, kind: 'comida', count: 1 } }),
     200,
-    'admin anula cualquier sello',
+    'sello de otro empleado para el admin',
   );
-  paso('anular: cajero solo los suyos del día, admin siempre, motivo obligatorio');
+  esperar(
+    await api('POST', `/api/staff/sellos/${otro.stamps[otro.stamps.length - 1].id}/anular`, { cookie: admin, dia: sumarDias(H, 3), body: { reason: 'Prueba de admin' } }),
+    200,
+    'admin anula un sello de otro empleado y de otro día',
+  );
+  paso('anular: cajero solo los suyos del día, admin los demás, nadie deja sin sellos un premio entregado, motivo obligatorio');
 
   // ── Consulta pública (sin datos privados) ──
   const hoyC = sumarDias(H, 2);
@@ -514,6 +523,11 @@ async function main() {
   const fuera = await api('POST', '/api/staff/sellos', { cookie: cajero, dia: sumarDias(prog.end, 1), body: { playerId: pid, kind: 'comida', count: 1 } });
   esperar(fuera, 409, 'sello fuera de temporada');
   assert.match(fuera.data.error, /terminó/);
+  const jugadorTarde = await api('POST', '/api/staff/jugadores', {
+    cookie: cajero, dia: sumarDias(prog.end, 1), body: { name: 'Llegó Tarde', phone: '3000000099', consent: true },
+  });
+  esperar(jugadorTarde, 409, 'jugador nuevo después de la temporada');
+  assert.equal(jugadorTarde.data.error, fuera.data.error, 'el mismo aviso que un sello fuera de temporada');
   const antes = await api('POST', '/api/staff/historias', {
     cookie: cajero,
     dia: sumarDias(prog.start, -1),
@@ -526,7 +540,7 @@ async function main() {
   assert.ok(cFin.card.expiresAt <= prog.end, 'el vencimiento nunca pasa del fin de temporada');
   assert.equal(cFin.card.prize3, 'bloqueado');
   assert.match(cFin.card.missing, /temporada del Pase VOID terminó/);
-  paso('nada se registra fuera de la temporada y la consulta lo muestra (tarjeta vencida con la temporada)');
+  paso('nada se registra fuera de la temporada (ni jugadores nuevos después del fin) y la consulta lo muestra (tarjeta vencida con la temporada)');
 
   // ── Concurrencia: las reglas se cumplen aunque lleguen peticiones a la vez ──
   const RD = sumarDias(H, 4);

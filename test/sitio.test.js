@@ -7,8 +7,11 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { describe, test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { gzipSync } from 'node:zlib';
+import analitica from '../config/analitica.json' with { type: 'json' };
 import temporada from '../config/temporada.json' with { type: 'json' };
+import { CSP } from '../infra/cloudfront.mjs';
 
 const DIST = resolve(import.meta.dirname, '..', process.env.DIST || 'dist');
 const SITIO = 'https://voidarcadecy.com';
@@ -19,6 +22,14 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 const MAX_PORTADA = 40 * KB; // HTML + CSS + JS de la portada, comprimidos
 const MAX_VIDEO = 400 * KB;
 const MAX_IMAGEN = 150 * KB; // incluye og.jpg y los iconos
+
+// Google Analytics 4: el ID (vacío = no carga) y lo mínimo que su CSP debe dejar pasar.
+const GA4 = analitica.ga4.trim();
+const ORIGENES_GA = {
+  'script-src': ['https://www.googletagmanager.com'],
+  'connect-src': ['https://*.google-analytics.com', 'https://*.analytics.google.com', 'https://www.googletagmanager.com'],
+  'img-src': ['https://*.google-analytics.com', 'https://www.googletagmanager.com'],
+};
 
 const hay = existsSync(join(DIST, 'index.html'));
 const archivos = hay
@@ -87,6 +98,18 @@ function problema(enlace, desde = '/') {
   if (!u.hash || u.hash.startsWith('#/') || !archivo.endsWith('.html')) return null;
   const id = decodeURIComponent(u.hash.slice(1));
   return paginas.find((p) => p.archivo === archivo).ids.includes(id) ? null : `la página no tiene id="${id}"`;
+}
+
+/** Los .js que carga una página: sus <script>, sus modulepreload y lo que estos importan. */
+function jsDe(p) {
+  const carga = new Set();
+  for (const l of p.de('link')) if (l.rel === 'modulepreload') carga.add(l.href.slice(1));
+  for (const s of p.scripts) if (s.a.src) carga.add(s.a.src.slice(1));
+  // El Set crece mientras se recorre.
+  for (const f of carga) {
+    for (const [, u] of leer(f).matchAll(/(?:from|import)\s*\(?["'](\.[^"']+)["']/g)) carga.add(new URL(u, `${SITIO}/${f}`).pathname.slice(1));
+  }
+  return carga;
 }
 
 /** Falla una sola vez con la lista completa, para arreglar todo de una. */
@@ -171,6 +194,35 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
       }
       return f;
     });
+  });
+
+  test('Google Analytics: las páginas públicas lo cargan con el ID de config/analitica.json; /staff/ nunca', (t) => {
+    assert.match(GA4, /^(G-[A-Z0-9]+)?$/, 'config/analitica.json: "ga4" va vacío o como G-XXXXXXXXXX');
+    assert.ok(paginas.some((p) => p.ruta === '/staff/'), 'falta /staff/ en la construcción');
+    porPagina(paginas, (p) => {
+      const f = [];
+      const carga = [...jsDe(p)].some((js) => leer(js).includes('googletagmanager.com/gtag/js'));
+      const meta = p.meta('ga4');
+      if (p.ruta.startsWith('/staff/')) {
+        // El panel muestra nombres, teléfonos e Instagram: ahí no corre nada de afuera.
+        if (carga) f.push('el panel no debe cargar scripts/analitica.js');
+        if (meta !== undefined) f.push('el panel no debe llevar <meta name="ga4">');
+        return f;
+      }
+      if (!carga) f.push('no carga scripts/analitica.js');
+      if (meta !== (GA4 || undefined)) f.push(`<meta name="ga4"> dice "${meta ?? 'nada'}" y config/analitica.json "${GA4}"`);
+      return f;
+    });
+    // Lo que dice /privacidad/ depende de si Google Analytics está activo.
+    const privacidad = paginas.find((p) => p.ruta === '/privacidad/');
+    if (GA4) {
+      assert.match(privacidad.texto, /Google Analytics/, '/privacidad/ debe contar que se usa Google Analytics');
+      assert.ok(privacidad.de('a').some((a) => a.href?.startsWith('https://tools.google.com/dlpage/gaoptout')), '/privacidad/: falta cómo bloquearlo');
+      assert.doesNotMatch(privacidad.texto, /Sin cookies para ti/);
+    } else {
+      t.diagnostic('config/analitica.json sin ID: Google Analytics no carga en ninguna página');
+      assert.doesNotMatch(privacidad.texto, /Google Analytics/);
+    }
   });
 
   test('nada en línea: la CSP lo bloquearía', () => {
@@ -337,14 +389,8 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
 
   test(`peso: portada hasta ${kb(MAX_PORTADA)}, videos hasta ${kb(MAX_VIDEO)}, imágenes hasta ${kb(MAX_IMAGEN)}`, (t) => {
     const portada = paginas.find((p) => p.ruta === '/');
-    const carga = new Set(['index.html']);
-    for (const l of portada.de('link')) if (['stylesheet', 'modulepreload'].includes(l.rel)) carga.add(l.href.slice(1));
-    for (const s of portada.scripts) if (s.a.src) carga.add(s.a.src.slice(1));
-    // Módulos que importa otro módulo (el Set crece mientras se recorre).
-    for (const f of carga) {
-      if (!f.endsWith('.js')) continue;
-      for (const [, u] of leer(f).matchAll(/(?:from|import)\s*\(?["'](\.[^"']+)["']/g)) carga.add(new URL(u, `${SITIO}/${f}`).pathname.slice(1));
-    }
+    const carga = new Set(['index.html', ...jsDe(portada)]);
+    for (const l of portada.de('link')) if (l.rel === 'stylesheet') carga.add(l.href.slice(1));
     const total = [...carga].reduce((n, f) => n + gzipSync(readFileSync(join(DIST, f))).length, 0);
     t.diagnostic(`portada: ${kb(total)} comprimidos en ${carga.size} archivos`);
 
@@ -354,5 +400,127 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
       if (peso(f) > max) fallas.push(`${f}: ${kb(peso(f))}`);
     }
     sinFallas(fallas);
+  });
+});
+
+// No depende de la construcción: lee infra/web.yaml (CloudFront) y public/_headers (Cloudflare).
+describe('CSP', () => {
+  // La del panel /staff/: solo su propio dominio. Es la misma de antes de Google Analytics.
+  const CSP_PANEL = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+    + "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+  test('la del sitio deja pasar Google Analytics; la del panel no abre nada de afuera; nada en línea', () => {
+    const headers = readFileSync(join(import.meta.dirname, '..', 'public', '_headers'), 'utf8');
+    const fallas = [];
+    for (const cual of ['sitio', 'staff']) {
+      const directivas = Object.fromEntries(CSP[cual].split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
+      if (cual === 'sitio') {
+        for (const [k, origenes] of Object.entries(ORIGENES_GA)) {
+          for (const o of origenes) if (!directivas[k]?.includes(o)) fallas.push(`${cual}: falta ${o} en ${k}`);
+        }
+      } else if (CSP[cual] !== CSP_PANEL) {
+        // El panel solo habla con su propio dominio: ni Google ni ningún otro. Se compara entera
+        // para que tampoco pase una dirección sin https:// (cdn.example.com, *.example.com).
+        fallas.push(`${cual}: la CSP del panel cambió; debe ser exactamente: ${CSP_PANEL}`);
+      }
+      if (/'unsafe-(inline|eval)'/.test(CSP[cual])) fallas.push(`${cual}: no use 'unsafe-inline' ni 'unsafe-eval'`);
+      if (!headers.includes(`  Content-Security-Policy: ${CSP[cual]}\n`)) fallas.push(`${cual}: public/_headers no tiene la misma CSP de infra/web.yaml`);
+    }
+    sinFallas(fallas);
+  });
+});
+
+// No depende de la construcción: corre web/scripts/analitica.js con un navegador de mentira y
+// mira lo que le llega a Google (window.dataLayer).
+describe('analitica.js: a Google nunca le llega el código del Pase', () => {
+  const codigo = readFileSync(join(import.meta.dirname, '..', 'web', 'scripts', 'analitica.js'), 'utf8');
+
+  /** Corre analitica.js en `href`, llegando desde `referrer`. Devuelve lo que se mandó a Google. */
+  function correr(href, referrer = '', readyState = 'interactive') {
+    const u = new URL(href);
+    const sesion = new Map();
+    const agregados = [];
+    const alCargar = [];
+    const contexto = {
+      location: { href: u.href, hostname: u.hostname, pathname: u.pathname, search: u.search, hash: u.hash },
+      document: {
+        title: 'Pase VOID | Void Arcade',
+        referrer,
+        readyState,
+        addEventListener: (tipo, fn) => { if (tipo === 'DOMContentLoaded') alCargar.push(fn); },
+        querySelector: (s) => (s === 'meta[name="ga4"]' ? { content: 'G-PRUEBA1' } : null),
+        querySelectorAll: () => [],
+        createElement: () => ({}),
+        head: { appendChild: (e) => agregados.push(e.src) },
+      },
+      sessionStorage: { getItem: (k) => sesion.get(k) ?? null, setItem: (k, v) => sesion.set(k, v), removeItem: (k) => sesion.delete(k) },
+      URL,
+      URLSearchParams,
+      Date,
+    };
+    contexto.window = contexto;
+    runInNewContext(codigo, contexto);
+    // gtag() guarda el objeto arguments: se pasa a arreglo para comparar.
+    return { capa: (contexto.dataLayer ?? []).map((a) => Array.from(a)), agregados, alCargar, voidAnalitica: contexto.voidAnalitica, contexto };
+  }
+
+  test('en voidarcadecy.com: vista de página a mano, sin ?q= ni ancla en la dirección ni en el origen', () => {
+    const { capa, agregados } = correr(
+      'https://voidarcadecy.com/pase/?q=V-0001&utm_source=instagram#resultado',
+      'https://voidarcadecy.com/pase/?q=V-0002&utm_source=tiktok',
+    );
+    assert.equal(agregados.length, 1, 'carga gtag.js una vez');
+    assert.match(agregados[0], /^https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=G-PRUEBA1$/);
+
+    const config = capa.findIndex(([que]) => que === 'config');
+    assert.ok(config >= 0, 'falta gtag("config")');
+    assert.equal(capa[config][1], 'G-PRUEBA1');
+    assert.equal(capa[config][2].send_page_view, false, 'la vista automática lee la dirección real: debe ir apagada');
+    assert.equal(capa[config][2].allow_google_signals, false);
+    assert.equal(capa[config][2].allow_ad_personalization_signals, false);
+
+    const vistas = capa.filter(([que, evento]) => que === 'event' && evento === 'page_view');
+    assert.equal(vistas.length, 1, 'una sola vista de página');
+    assert.ok(capa.indexOf(vistas[0]) > config, 'la vista va después de config');
+    assert.equal(vistas[0][2].page_location, 'https://voidarcadecy.com/pase/?utm_source=instagram', 'solo quedan las campañas');
+    assert.equal(vistas[0][2].page_referrer, 'https://voidarcadecy.com/pase/', 'el origen va sin consulta');
+    assert.equal(vistas[0][2].page_title, 'Pase VOID | Void Arcade');
+
+    const set = capa.find(([que]) => que === 'set');
+    assert.deepEqual(set[1], vistas[0][2], 'los demás eventos usan la misma dirección limpia');
+
+    const todo = JSON.stringify(capa);
+    assert.doesNotMatch(todo, /V-000|q=|#resultado/, 'el código no sale hacia Google');
+  });
+
+  // gtag.js manda su propia vista al cargar con la dirección real, sin hacer caso a send_page_view
+  // (medido en las peticiones collect). Debe cargar cuando pase.js ya borró el ?q= de la barra.
+  test('gtag.js se carga después de DOMContentLoaded, cuando ya corrieron los scripts de la página', () => {
+    const { agregados, alCargar } = correr('https://voidarcadecy.com/pase/?q=V-0001', '', 'loading');
+    assert.equal(agregados.length, 0, 'mientras la página carga no se pide gtag.js');
+    assert.equal(alCargar.length, 1);
+    alCargar[0]();
+    assert.equal(agregados.length, 1, 'se pide al terminar de cargar');
+  });
+
+  test('en otro dominio no carga nada', () => {
+    const { capa, agregados, voidAnalitica, contexto } = correr('https://prueba.example.com/pase/?q=V-0001');
+    assert.deepEqual([capa, agregados], [[], []]);
+    voidAnalitica.medir('consulta_pase', { resultado: 'ok' });
+    assert.equal(contexto.dataLayer, undefined, 'medir() sin Google no manda nada');
+    assert.equal(typeof voidAnalitica.medirStaff, 'undefined', 'el panel ya no mide nada');
+  });
+
+  test('con ?ga_debug=1 carga en cualquier dominio, en modo depuración y también limpio', () => {
+    const { capa, agregados } = correr('http://localhost:4321/pase/?ga_debug=1&q=V-0001', 'http://localhost:4321/?q=V-0003');
+    assert.equal(agregados.length, 1);
+    const config = capa.find(([que]) => que === 'config');
+    assert.equal(config[2].send_page_view, false);
+    assert.equal(config[2].debug_mode, true);
+    const vista = capa.find(([que, evento]) => que === 'event' && evento === 'page_view');
+    assert.equal(vista[2].debug_mode, true);
+    assert.equal(vista[2].page_location, 'http://localhost:4321/pase/');
+    assert.equal(vista[2].page_referrer, 'http://localhost:4321/');
+    assert.doesNotMatch(JSON.stringify(capa), /V-000/);
   });
 });

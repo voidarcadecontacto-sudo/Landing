@@ -187,6 +187,10 @@ html { scroll-behavior: auto; }
 .created__name { font-weight: 600; font-size: var(--fs-h3); line-height: 1.2; }
 .created__code { margin: 8px 0; padding: 16px 28px; background: var(--c-ink); color: var(--c-on-accent); font-weight: 600; font-size: clamp(3.25rem, 2rem + 9vw, 6rem); line-height: 1; font-variant-numeric: tabular-nums; }
 .created .actions { justify-content: center; margin-top: 8px; }
+/* Equipo: al crear a alguien o tocar "Agregar persona", que la barra fija no tape el inicio. */
+#eq-creado, #f-equipo { scroll-margin-top: 96px; }
+/* Setup: nombres de archivo y de la clave, legibles sin salirse del estilo. */
+.gate code { font-size: .95em; color: var(--c-ink); overflow-wrap: anywhere; }
 
 /* --- Ficha del jugador ---------------------------------------------------- */
 .ficha { display: grid; gap: 20px; }

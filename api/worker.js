@@ -1,5 +1,6 @@
 // API del Pase VOID: recibe una Request y devuelve una Response. No sabe de AWS:
-// la corre infra/base.mjs (Lambda en producción, infra/local.mjs en tu computador).
+// la corre infra/lambda.mjs (con DynamoDB) o infra/local.mjs (con la tabla en memoria).
+// env.DB es { mesa, cupos } (api/mesa.js); env.alGuardar anota líneas para el registro.
 
 import {
   claseDeAparato,
@@ -91,6 +92,11 @@ function exigirTemporada(ctx) {
   if (!enTemporada(ctx.hoy, ctx.inicio, ctx.fin)) {
     throw new HttpError(409, mensajeFueraDeTemporada(ctx.hoy, ctx.inicio, ctx.fin));
   }
+}
+
+/** Jugadores: se registran desde antes del inicio (no pierden días), pero no después del fin. */
+function exigirTemporadaAbierta(ctx) {
+  if (ctx.hoy > ctx.fin) throw new HttpError(409, mensajeFueraDeTemporada(ctx.hoy, ctx.inicio, ctx.fin));
 }
 
 async function detalle(ctx, playerId) {
@@ -218,11 +224,13 @@ async function postSetup(ctx) {
     throw new HttpError(403, 'Falta configurar la clave SETUP_KEY en el servidor.');
   }
   if (typeof body.setupKey !== 'string' || !igualesSeguro(body.setupKey, ctx.env.SETUP_KEY)) {
-    throw new HttpError(403, 'La clave de configuración no es correcta.');
+    throw new HttpError(403, 'La clave de instalación no es correcta. Cópiala completa, sin espacios ni comillas.');
   }
   const datos = validarEmpleado(body, { role: 'admin' });
   const { hash, salt } = await hashPin(datos.pin);
-  const creado = await db.crearStaff(ctx.db, { ...datos, hash, salt, ahoraIso: new Date().toISOString() });
+  // `primero`: si otra persona terminó la configuración al mismo tiempo, esta no crea otro admin.
+  const creado = await db.crearStaff(ctx.db, { ...datos, hash, salt, ahoraIso: new Date().toISOString(), primero: true });
+  if (!creado) throw new HttpError(409, 'El sistema ya tiene empleados. Ingresa con tus iniciales y tu PIN.');
   return json({ staff: db.vistaStaff(creado) }, 201, await abrirSesion(ctx, creado.id));
 }
 
@@ -246,7 +254,9 @@ async function postLogin(ctx) {
   // salvo que el PIN sea correcto.
   const intento = await reservarIntento(ctx.db, { ...aparato, cuenta, ip: ipDe(ctx.request) });
   const empleado = await staffConPin(await db.staffConIniciales(ctx.db, cuenta), pin);
-  if (!empleado) throw new HttpError(401, 'Las iniciales o el PIN no son correctos.');
+  if (!empleado) {
+    throw new HttpError(401, 'Las iniciales o el PIN no son correctos. Usa las iniciales que te asignó el admin. Si aún no tienes cuenta, pídele que te agregue en Equipo.');
+  }
   await liberarIntento(ctx.db, intento);
   return json({ staff: db.vistaStaff(empleado) }, 200, await abrirSesion(ctx, empleado.id, aparato.equipo));
 }
@@ -333,6 +343,8 @@ async function postJugador(ctx) {
         : 'Falta la autorización del jugador para guardar sus datos. Sin ella no se puede registrar.',
     );
   }
+  // Después del fin quedaría sin tarjeta activa y sin poder recibir sellos.
+  exigirTemporadaAbierta(ctx);
   await verificarDuplicados(ctx, { phone, ig });
   const id = await db.crearJugador(ctx.db, {
     name, phone, ig, isMinor, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso, hoy: ctx.hoy,
@@ -373,8 +385,8 @@ async function patchJugador(ctx) {
 
 /**
  * Deja constancia del borrado fuera de la base, para repetirlo si se restaura una copia vieja
- * (docs/pase-void.md). Sin datos personales. Se anota antes de borrar: infra/base.mjs solo lo
- * escribe si el borrado quedó guardado.
+ * (docs/pase-void.md). Sin datos personales. Se anota antes de borrar: infra/lambda.mjs solo lo
+ * escribe si la respuesta salió bien.
  */
 function anotarBorrado(ctx, tipo, cual = {}) {
   ctx.env.alGuardar({ evento: 'borrado', tipo, ...cual, fecha: ctx.ahoraIso, empleado: ctx.staff.id });
@@ -451,8 +463,8 @@ async function postSellos(ctx) {
   });
   const conteo = contarSellos(await db.sellosDeTarjeta(ctx.db, card.id));
   exigir(evaluarSellos({ kind, count, sellosHoy, tarjeta: conteo }));
-  // La validación de arriba da el mensaje claro; la que cuenta es la del INSERT
-  // condicionado, que es atómica (dos cajas a la vez no pueden pasarse del límite).
+  // La validación de arriba da el mensaje claro; la que cuenta es la de db.insertarSellos,
+  // que se repite sobre lo último guardado (dos cajas a la vez no pueden pasarse del límite).
   const puestos = await db.insertarSellos(ctx.db, {
     cardId: card.id, playerId, kind, count, hoy: ctx.hoy, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso,
   });
@@ -477,7 +489,15 @@ async function postAnularSello(ctx) {
   if (reason.length > 200) throw new HttpError(400, 'El motivo es muy largo (máximo 200 caracteres).');
   const sello = await db.selloPorId(ctx.db, id);
   if (!sello || !(await db.jugadorPorId(ctx.db, sello.player_id))) throw new HttpError(404, 'No encontramos ese sello.');
-  exigir(evaluarAnulacion({ sello, staff: ctx.staff, hoy: ctx.hoy }));
+  // Un premio ya entregado no puede quedar sin sus sellos. db.anularSello lo vuelve a exigir.
+  const [sellos, canjes] = await Promise.all([db.sellosDeTarjeta(ctx.db, sello.card_id), db.canjesDeTarjeta(ctx.db, sello.card_id)]);
+  exigir(evaluarAnulacion({
+    sello,
+    staff: ctx.staff,
+    hoy: ctx.hoy,
+    validos: sellos.filter((s) => !s.voided_at).length,
+    tiers: canjes.map((c) => c.tier),
+  }));
   await db.anularSello(ctx.db, { id, reason, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso });
   return json(vistaDetalle(await detalle(ctx, sello.player_id)));
 }
@@ -579,7 +599,7 @@ async function postHistoria(ctx) {
     });
   exigir(await evaluar());
   const withDrink = booleano(body.withDrink);
-  // El INSERT vuelve a exigir las reglas de semana, canje del día y estación (atómico).
+  // db.crearHistoria vuelve a exigir las reglas de semana, canje del día y estación (atómico).
   const id = await db.crearHistoria(ctx.db, {
     playerId: jugador?.id ?? null,
     ig,
@@ -609,15 +629,24 @@ async function postHistoria(ctx) {
   );
 }
 
+/** La hora gratis de esta historia se puede marcar usada, o el 409 que explica por qué no. */
+function exigirHoraPendiente(h, hoy) {
+  if (!h) throw new HttpError(404, 'No encontramos esa historia.');
+  const estado = estadoHistoria(h, hoy);
+  if (estado === 'usada') throw new HttpError(409, 'Esta hora gratis ya se había usado.');
+  if (estado === 'borrada') throw new HttpError(409, 'Los datos de esta historia se borraron: ya no se sabe de quién es y su hora gratis no se puede usar.');
+  if (estado === 'vencida') throw new HttpError(409, `Esta hora gratis venció el ${fechaLarga(h.expires_on)}.`);
+}
+
 async function postUsarHistoria(ctx) {
   const id = idDeRuta(ctx.params.id, 'historia');
   await leerJson(ctx.request);
-  const h = await db.historiaPorId(ctx.db, id);
-  if (!h) throw new HttpError(404, 'No encontramos esa historia.');
-  const estado = estadoHistoria(h, ctx.hoy);
-  if (estado === 'usada') throw new HttpError(409, 'Esta hora gratis ya se había usado.');
-  if (estado === 'vencida') throw new HttpError(409, `Esta hora gratis venció el ${fechaLarga(h.expires_on)}.`);
-  await db.marcarHistoriaUsada(ctx.db, { id, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso });
+  exigirHoraPendiente(await db.historiaPorId(ctx.db, id), ctx.hoy);
+  // db.marcarHistoriaUsada lo vuelve a exigir sobre lo último guardado (otra caja, o un borrado a la vez).
+  if (!(await db.marcarHistoriaUsada(ctx.db, { id, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso }))) {
+    exigirHoraPendiente(await db.historiaPorId(ctx.db, id), ctx.hoy);
+    throw new HttpError(409, MENSAJE_CRUCE);
+  }
   return json({ story: db.vistaHistoria(await db.historiaPorId(ctx.db, id), ctx.hoy) });
 }
 

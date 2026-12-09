@@ -1,15 +1,23 @@
 # Cabeceras de los archivos estáticos mientras el dominio siga en Cloudflare.
 # En AWS las pone CloudFront (infra/web.yaml): si cambias algo aquí, cámbialo allá.
 #
-# Content-Security-Policy: todo sale de este mismo sitio. No se admiten scripts, estilos
-# ni atributos style="" en línea (los datos para Google, JSON-LD, no cuentan como script).
+# Content-Security-Policy: todo sale de este mismo sitio, salvo Google Analytics. No se admiten
+# scripts, estilos ni atributos style="" en línea (los datos para Google, JSON-LD, no cuentan como
+# script).
 #   img-src data:     imágenes pequeñas incrustadas
 #   media-src blob:   los clips de la portada se descargan y se reproducen desde memoria
 #   connect-src       a dónde puede pedir datos la página
+# Google Analytics 4 (web/scripts/analitica.js) es lo único de afuera, y solo en la regla /*
+# (el panel /staff no lo carga):
+#   script-src  https://www.googletagmanager.com                 trae gtag.js
+#   connect-src https://*.google-analytics.com https://*.analytics.google.com
+#               https://www.googletagmanager.com                 envía las visitas y eventos
+#   img-src     https://*.google-analytics.com https://www.googletagmanager.com   respaldo de gtag.js
 # Si el sitio se construye con PUBLIC_API_PASE=https://otra-direccion (la API del Pase en
 # otro dominio), agrega esa dirección, sin ruta, a connect-src en la regla /*:
-#   connect-src 'self' https://otra-direccion
-# La de /staff NO se toca: el panel solo funciona en el mismo dominio de la API.
+#   connect-src 'self' https://otra-direccion https://*.google-analytics.com …
+# La de /staff NO se toca: el panel solo funciona en el mismo dominio de la API y no carga
+# nada de afuera, ni Google Analytics.
 
 /*
   X-Content-Type-Options: nosniff
@@ -17,7 +25,7 @@
   X-Frame-Options: SAMEORIGIN
   Permissions-Policy: geolocation=(), microphone=(), camera=()
   Strict-Transport-Security: max-age=31536000
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: https://*.google-analytics.com https://www.googletagmanager.com; media-src 'self' blob:; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
 
 # CSS, JS y fuentes que genera Astro: el nombre lleva un hash, así que nunca cambian.
 /assets/*

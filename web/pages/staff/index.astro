@@ -1,5 +1,6 @@
 ---
 // Panel interno del equipo (Pase VOID). Nunca en buscadores: también lo dicen public/_headers e infra/web.yaml.
+// Sin Google Analytics: el panel muestra datos de clientes y su CSP no abre nada de afuera.
 import Base from '../../layouts/Base.astro';
 import Icono from '../../components/Icono.astro';
 import Iconos from '../../components/Iconos.astro';
@@ -15,6 +16,7 @@ const dominio = new URL(negocio.url).host;
   ruta="/staff/"
   indexar={false}
   bodyClass="staff"
+  analitica={false}
 >
 <Fragment slot="head">
   {/* Reemplaza el viewport de Base: el panel usa env(safe-area-inset-*) en iPhone. */}
@@ -43,7 +45,8 @@ const dominio = new URL(negocio.url).host;
   <div class="gate__box card card--raised">
     <img class="gate__logo sprite" src="/img/pixel/logo-pixel.webp" alt="" width="64" height="64">
     <h1 class="gate__title" id="t-setup">Configura el <span class="title__accent">panel</span></h1>
-    <p class="body-text">Es la primera vez que se usa. Crea la cuenta del administrador con la clave de instalación (SETUP_KEY) que tiene el dueño.</p>
+    <p class="body-text">Es la primera vez que se usa. Crea la cuenta del administrador (el dueño). Después, desde la pestaña <strong>Equipo</strong>, agregas a cada cajero.</p>
+    <p class="note">La clave de instalación es el valor de <code>SETUP_KEY</code> en el archivo <code>infra/.secretos-prod</code> del computador desde donde se publicó la página. Copia solo lo que va después del <code>=</code>. Sirve una sola vez: para crear esta primera cuenta.</p>
     <form class="form" id="f-setup" novalidate>
       <div class="field">
         <label class="field__label" for="setup-key">Clave de instalación</label>
@@ -57,7 +60,7 @@ const dominio = new URL(negocio.url).host;
         <div class="field">
           <label class="field__label" for="setup-initials">Iniciales</label>
           <input class="input input--caps" id="setup-initials" name="initials" type="text" autocomplete="off" maxlength="4" required>
-          <p class="field__hint">De 1 a 4 letras. Con ellas ingresas y firmas cada sello.</p>
+          <p class="field__hint">De 1 a 4 letras, por ejemplo DR. Anótalas: con ellas y tu PIN entras al panel.</p>
         </div>
       </div>
       <div class="field-row">
@@ -113,7 +116,8 @@ const dominio = new URL(negocio.url).host;
 {/* El error va debajo del teclado para que las teclas nunca cambien de lugar. */}
       <p class="form-error pin__error" id="login-error" role="alert" hidden></p>
     </form>
-    <p class="note"><button class="linkbtn" type="button" id="to-setup">¿Primera instalación? Configurar el panel</button></p>
+    <p class="note">¿Aún no tienes cuenta? Pídele al admin que te agregue en la pestaña Equipo: él te da tus iniciales y tu PIN.</p>
+    <p class="note"><button class="linkbtn" type="button" id="to-setup">Solo el dueño, la primera vez: configurar el panel</button></p>
     <p class="note"><a href="/">Volver a la página de Void Arcade</a></p>
   </div>
 </section>
@@ -151,6 +155,8 @@ const dominio = new URL(negocio.url).host;
   <main class="main" id="main" tabindex="-1">
 {/* Solo admin, cuando la temporada terminó y aún hay datos de clientes guardados. */}
     <p class="banner banner--warn aviso-datos" id="aviso-datos" hidden></p>
+{/* Solo admin, mientras sea la única persona activa: sin cuenta, el equipo no puede entrar. */}
+    <p class="banner banner--warn aviso-datos" id="aviso-equipo" hidden>Aún no has agregado a nadie del equipo: sin cuenta no pueden entrar al panel. <a href="#/equipo">Agregar en Equipo</a></p>
 {/* Buscar jugador */}
     <section class="page" id="p-jugadores" data-tab="jugadores" hidden aria-labelledby="t-jugadores">
       <div class="page__head">
@@ -357,6 +363,17 @@ const dominio = new URL(negocio.url).host;
     <section class="page" id="p-equipo" data-tab="equipo" hidden aria-labelledby="t-equipo">
       <div class="page__head">
         <h1 class="page__title" id="t-equipo">Equipo</h1>
+        <button class="btn btn--primary" type="button" id="t-agregar">Agregar persona</button>
+      </div>
+      <p class="note">Cada persona entra al panel con <strong>sus iniciales y su PIN</strong>. Nadie puede crearse la cuenta solo: agrégala aquí y dile sus datos en persona.</p>
+{/* Recién creado: lo que el admin le muestra o le dice al empleado. */}
+      <div class="created card card--accent" id="eq-creado" tabindex="-1" hidden>
+        <p class="created__kicker">Cuenta creada</p>
+        <p class="created__name" id="eq-creado-name"></p>
+        <p class="note">Entra en {dominio}/staff con estas iniciales y el PIN que acabas de escribir:</p>
+        <p class="created__code muesca" id="eq-creado-ini"></p>
+        <p class="note">Díselo en persona. Si olvida el PIN, aquí mismo le pones uno nuevo con Resetear PIN.</p>
+        <div class="actions"><button class="btn btn--oscuro btn--lg" type="button" id="eq-creado-ok">Listo</button></div>
       </div>
       <ul class="rows" id="t-list"></ul>
 
@@ -370,7 +387,7 @@ const dominio = new URL(negocio.url).host;
           <div class="field">
             <label class="field__label" for="t-initials">Iniciales</label>
             <input class="input input--caps" id="t-initials" name="initials" type="text" autocomplete="off" maxlength="4" required>
-            <p class="field__hint">Con ellas ingresa. No se pueden repetir.</p>
+            <p class="field__hint">Con ellas ingresa, por ejemplo VB. No se pueden repetir.</p>
           </div>
         </div>
         <fieldset class="fieldset">
@@ -385,6 +402,7 @@ const dominio = new URL(negocio.url).host;
           <label class="field__label" for="t-pin">PIN (6 a 8 dígitos)</label>
           <input class="input input--pin" id="t-pin" name="pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="new-password" maxlength="8" required>
           <p class="field__hint">Cada persona tiene su propio PIN. Sin fechas, números repetidos ni secuencias como 123456.</p>
+          <label class="check"><input type="checkbox" id="t-pin-ver"><span>Mostrar el PIN mientras lo escribo</span></label>
         </div>
         <div class="form-error" id="equipo-error" role="alert" hidden></div>
         <button class="btn btn--primary btn--lg btn--block" type="submit">Crear empleado</button>
@@ -393,7 +411,7 @@ const dominio = new URL(negocio.url).host;
       <section class="block" aria-labelledby="t-datos">
         <h2 class="block__title" id="t-datos">Datos de los clientes</h2>
         <p class="body-text" id="datos-texto"></p>
-        <p class="note">Para borrar a una sola persona, abre su ficha. Las copias de seguridad guardan los datos 30 días más y después se borran solas.</p>
+        <p class="note">Para borrar a una sola persona, abre su ficha. Las copias de seguridad guardan los datos 35 días más y después se borran solas.</p>
         <div class="actions"><button class="btn btn--danger" type="button" id="datos-borrar" hidden>Borrar los datos de la temporada</button></div>
       </section>
     </section>
