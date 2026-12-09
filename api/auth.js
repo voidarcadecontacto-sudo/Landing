@@ -149,12 +149,12 @@ const segundos = (ms) => Math.floor(ms / 1000);
 export async function crearSesion(db, staffId) {
   const token = tokenAleatorio();
   const vence = Date.now() + DURACION_SESION_S * 1000;
-  await db.mesa.escribir([{
-    poner: {
-      pk: 'SESION', sk: await sha256Hex(token), staff_id: staffId,
-      expires_at: new Date(vence).toISOString(), ttl: segundos(vence),
-    },
-  }]);
+  const sesion = {
+    pk: 'SESION', sk: await sha256Hex(token), staff_id: staffId,
+    expires_at: new Date(vence).toISOString(), ttl: segundos(vence),
+  };
+  // Se puede repetir sin daño; conReintentos cubre un cruce con otra transacción (TransactionConflict).
+  await conReintentos(() => db.mesa.escribir([{ poner: sesion }]));
   return token;
 }
 
@@ -171,7 +171,9 @@ export async function staffDeSesion(db, request) {
 
 export async function cerrarSesion(db, request) {
   const token = leerCookie(request);
-  if (token) await db.mesa.escribir([{ borrar: { pk: 'SESION', sk: await sha256Hex(token) } }]);
+  if (!token) return;
+  const sk = await sha256Hex(token);
+  await conReintentos(() => db.mesa.escribir([{ borrar: { pk: 'SESION', sk } }])); // borrar se puede repetir
 }
 
 // ── Aparatos conocidos ─────────────────────────────────────────────────────
@@ -267,7 +269,7 @@ export async function reservarIntento(db, { clase, equipo, cuenta, ip }) {
  * así nadie puede alternar su propio PIN con intentos sobre la cuenta de otra persona.
  */
 export async function liberarIntento(db, id) {
-  await db.mesa.escribir([{ borrar: { pk: 'INTENTO', sk: id } }]);
+  await conReintentos(() => db.mesa.escribir([{ borrar: { pk: 'INTENTO', sk: id } }])); // borrar se puede repetir
 }
 
 // ── Límite de uso genérico (consulta pública) ──────────────────────────────

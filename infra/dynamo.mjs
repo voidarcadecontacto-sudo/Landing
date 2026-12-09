@@ -22,12 +22,30 @@ function condicion(si) {
   if (si === undefined) return {};
   if (si === 'nuevo') return { ConditionExpression: 'attribute_not_exists(pk)' };
   if (si === 'existe') return { ConditionExpression: 'attribute_exists(pk)' };
+  // { ver: undefined }: en memoria pasa si el elemento existe y no tiene `ver`. Aquí se pide lo
+  // mismo; con `#ver = :ver` DynamoDB la rechazaría porque `:ver` se queda sin valor.
+  if (si.ver === undefined) {
+    return {
+      ConditionExpression: 'attribute_exists(pk) AND attribute_not_exists(#ver)',
+      ExpressionAttributeNames: { '#ver': 'ver' },
+    };
+  }
   return {
     ConditionExpression: '#ver = :ver',
     ExpressionAttributeNames: { '#ver': 'ver' },
     ExpressionAttributeValues: { ':ver': si.ver },
   };
 }
+
+const esperar = (ms) => new Promise((res) => setTimeout(res, ms));
+
+/** Reintentos seguidos sin que vuelva ninguna clave antes de rendirse (en cada tanda de 100). */
+const REINTENTOS_SIN_AVANCE = 5;
+/**
+ * Pedidos como máximo por tanda, aunque cada uno traiga algo. Así las pausas de una tanda suman
+ * menos de 2 s en el peor caso, lejos de los 20 s de la Lambda.
+ */
+const PEDIDOS_POR_TANDA = 10;
 
 /** Todas las páginas de una consulta o un recorrido. */
 async function todas(doc, Comando, entrada) {
@@ -41,9 +59,16 @@ async function todas(doc, Comando, entrada) {
   return items;
 }
 
-export function crearMesaDynamo(tabla, cliente = new DynamoDBClient({})) {
+/**
+ * `doc` solo lo pasan las pruebas (test/dynamo.test.js): un cliente falso con `send`.
+ * En la Lambda y en local se usa el de siempre.
+ */
+export function crearMesaDynamo(
+  tabla,
+  cliente = new DynamoDBClient({}),
+  doc = DynamoDBDocumentClient.from(cliente, { marshallOptions: { removeUndefinedValues: true } }),
+) {
   if (!tabla) throw new Error('Falta DB_TABLA: el nombre de la tabla del Pase VOID.');
-  const doc = DynamoDBDocumentClient.from(cliente, { marshallOptions: { removeUndefinedValues: true } });
   const TableName = tabla;
 
   return {
@@ -57,19 +82,25 @@ export function crearMesaDynamo(tabla, cliente = new DynamoDBClient({})) {
     async leerVarios(claves) {
       const salida = [];
       // Sin repetidas (BatchGet las rechaza) y de a 100.
-      let pendientes = [...new Map(claves.map((c) => [`${c.pk}\u0000${c.sk}`, { pk: c.pk, sk: c.sk }])).values()];
-      for (let intento = 0; pendientes.length && intento < 8; intento++) {
-        const tanda = pendientes.slice(0, 100);
-        pendientes = pendientes.slice(100);
-        const r = await doc.send(new BatchGetCommand({ RequestItems: { [TableName]: { Keys: tanda, ConsistentRead: true } } }));
-        salida.push(...(r.Responses?.[TableName] || []));
-        const faltan = r.UnprocessedKeys?.[TableName]?.Keys || [];
-        if (faltan.length) {
-          pendientes.push(...faltan);
-          await new Promise((res) => setTimeout(res, 50 * 2 ** intento));
+      const unicas = [...new Map(claves.map((c) => [`${c.pk}\u0000${c.sk}`, { pk: c.pk, sk: c.sk }])).values()];
+      for (let i = 0; i < unicas.length; i += 100) {
+        let pendientes = unicas.slice(i, i + 100);
+        // DynamoDB puede dejar claves sin leer (mucha carga): se piden otra vez, con pausas cada vez
+        // más largas. Se rinde si varias vueltas seguidas no traen ninguna o si la tanda ya va por
+        // PEDIDOS_POR_TANDA pedidos.
+        for (let sinAvance = 0, pedidos = 1; pendientes.length; pedidos++) {
+          const r = await doc.send(new BatchGetCommand({ RequestItems: { [TableName]: { Keys: pendientes, ConsistentRead: true } } }));
+          salida.push(...(r.Responses?.[TableName] || []));
+          const faltan = r.UnprocessedKeys?.[TableName]?.Keys || [];
+          if (!faltan.length) break;
+          sinAvance = faltan.length < pendientes.length ? 0 : sinAvance + 1;
+          if (sinAvance > REINTENTOS_SIN_AVANCE || pedidos >= PEDIDOS_POR_TANDA) {
+            throw new Error('DynamoDB no devolvió todas las claves pedidas.');
+          }
+          pendientes = faltan;
+          await esperar(50 * 2 ** Math.max(0, sinAvance - 1));
         }
       }
-      if (pendientes.length) throw new Error('DynamoDB no devolvió todas las claves pedidas.');
       return salida;
     },
 
@@ -97,6 +128,9 @@ export function crearMesaDynamo(tabla, cliente = new DynamoDBClient({})) {
           else await doc.send(new DeleteCommand({ TableName, Key: { pk: op.borrar.pk, sk: op.borrar.sk }, ...condicion(op.si) }));
         } catch (err) {
           if (err.name === 'ConditionalCheckFailedException') throw new Conflicto([0]);
+          // Otra transacción tocaba este elemento en ese instante. No falló la condición (por eso
+          // sin índices: api/db.js lee los índices como "dato repetido"), así que se repite todo.
+          if (err.name === 'TransactionConflictException') throw new Conflicto([]);
           throw err;
         }
         return;
@@ -115,8 +149,10 @@ export function crearMesaDynamo(tabla, cliente = new DynamoDBClient({})) {
       } catch (err) {
         if (err.name === 'TransactionCanceledException') {
           const razones = err.CancellationReasons || [];
+          // Los índices son solo los de las condiciones que fallaron, como en la memoria.
           const fallos = razones.flatMap((r, i) => (r?.Code === 'ConditionalCheckFailed' ? [i] : []));
-          // TransactionConflict: otra escritura tocaba lo mismo en ese instante. Se repite igual.
+          // TransactionConflict: otra escritura tocaba lo mismo en ese instante. Se repite igual,
+          // pero sin contar esa op como condición fallida.
           if (fallos.length || razones.some((r) => r?.Code === 'TransactionConflict')) throw new Conflicto(fallos);
         }
         if (err.name === 'TransactionConflictException') throw new Conflicto([]);

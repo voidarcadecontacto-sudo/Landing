@@ -160,6 +160,33 @@ borra en ese estado, cuando todavía no tiene nada.
 
 Mientras no haya dominio, CloudFront manda `X-Robots-Tag: noindex`: Google no muestra esa URL.
 
+**Publica fuera del horario del local**, sobre todo la primera vez con DynamoDB. `publicar.sh`
+actualiza primero la plantilla de la API (paso 4: cambia la variable `DB_BUCKET` por `DB_TABLA` y quita
+el permiso sobre el bucket de la base anterior) y solo después sube el código nuevo de la Lambda. Entre
+los dos pasos la API responde con error: el código viejo ya no encuentra su base. Pueden ser unos
+minutos: el intervalo dura hasta que termina de actualizarse la plantilla y se sube el código.
+**Si el script se corta en ese intervalo, la API queda caída: vuelve a correr el mismo comando**
+hasta que termine. No se puede subir el código antes: el código nuevo necesita la variable
+`DB_TABLA` y el permiso sobre la tabla que pone la plantilla.
+
+**Después de la primera publicación con DynamoDB, borra la base anterior.** El bucket de datos guarda
+`pase.sqlite` (la base de antes, en SQLite) sin fecha de caducidad, y los borrados del panel no la tocan.
+La página de privacidad promete que las copias duran 35 días. Cuando el panel ya funcione con DynamoDB
+en ese entorno:
+
+```bash
+BUCKET=void-arcade-prod-base-$(aws sts get-caller-identity --query Account --output text)
+aws s3 rm "s3://$BUCKET/pase.sqlite"
+# Comprobar: ya no hay versión actual, solo la marca de borrado y las versiones viejas.
+aws s3api list-object-versions --bucket "$BUCKET" --prefix pase.sqlite \
+  --query '{versiones: Versions[].[VersionId, IsLatest, LastModified], marcas: DeleteMarkers[].[VersionId, IsLatest]}'
+```
+
+Es el nombre que pone `datos.yaml` (`void-arcade-<entorno>-base-<cuenta>`, salida `BaseBucket` del stack
+`-datos`); para `prueba`, cambia `prod` por `prueba`. El bucket guarda versiones: `rm` deja una marca de
+borrado y la versión anterior se borra sola a los 30 días (regla `historial`), dentro de los 35 que
+promete la política. El bucket vacío se queda: es parte del stack `-datos`.
+
 ## Registros de acceso
 
 Una línea por petición a la API: hora, método, ruta (`ANY /api/staff/{proxy+}`, sin la dirección
