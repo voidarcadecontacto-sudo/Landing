@@ -1,17 +1,20 @@
 /* ==========================================================================
    Void Arcade · Google Analytics 4 (gtag.js)
-   Lo carga layouts/Base.astro en todas las páginas. Es el único archivo que le
+   Lo carga layouts/Base.astro en las páginas públicas; nunca en el panel del
+   equipo (/staff/), que muestra datos de clientes. Es el único archivo que le
    habla a Google: todo lo que se mide está aquí o pasa por medir().
    1. Solo carga si config/analitica.json trae el ID (llega en <meta name="ga4">)
       y la página está en voidarcadecy.com. Para probar en otro lado:
       ?ga_debug=1 (queda activo en esa pestaña; ?ga_debug=0 lo quita) y los
       eventos salen en GA4 → Administrar → DebugView.
-   2. La dirección y el título que recibe Google van limpios: sin ?q= del Pase,
-      sin #/jugador/… del panel y sin el nombre que el panel pone en el título.
+   2. La vista de página se manda a mano, con la dirección y el origen limpios:
+      sin ancla ni consulta (la dirección conserva solo las campañas; el origen,
+      nada), así nunca sale el ?q= del Pase.
+      La automática de gtag va apagada porque lee la dirección real.
    3. Secciones vistas de la portada (ver_seccion), una vez por visita.
-   4. window.voidAnalitica.medir() y .medirStaff() para landing.js, pase.js y
-      staff.js. Es global, no un import: esos archivos también corren como script
-      clásico (test/reglas.test.js) y siguen andando si este no carga.
+   4. window.voidAnalitica.medir() para landing.js y pase.js. Es global, no un
+      import: esos archivos también corren como script clásico
+      (test/reglas.test.js) y siguen andando si este no carga.
    Nunca se manda un dato de la persona: ni nombre, ni teléfono, ni Instagram,
    ni código del pase, ni iniciales, ni PIN, ni lo que se escribe al buscar.
    ========================================================================== */
@@ -38,7 +41,7 @@ function modoPrueba() {
 const prueba = /^G-[A-Z0-9]+$/.test(id) && modoPrueba();
 const activa = prueba || (/^G-[A-Z0-9]+$/.test(id) && DOMINIOS.includes(location.hostname));
 
-/** La dirección sin consulta ni ancla; de la consulta quedan solo las campañas. */
+/** La dirección sin consulta ni ancla. Con conCampana, de la consulta quedan solo las campañas. */
 function limpia(direccion, conCampana) {
   try {
     const u = new URL(direccion);
@@ -60,23 +63,34 @@ function gtag() {
 if (activa) {
   window.dataLayer = window.dataLayer || [];
   gtag('js', new Date());
-  // "set" vale para todos los eventos de la visita: aunque después la página cambie su dirección
-  // (/pase/?q=V-0012, /staff/#/jugador/7) o su título (el panel pone el nombre del jugador),
-  // a Google le llega lo de este momento, limpio. El título del panel es fijo.
-  gtag('set', {
+  // "set" vale para todos los eventos de la visita: aunque después la página cambie su dirección,
+  // a Google le llega la de este momento, limpia.
+  const pagina = {
     page_location: limpia(location.href, true),
     page_referrer: limpia(document.referrer, false),
-    page_title: location.pathname.startsWith('/staff') ? 'Panel del equipo | Void Arcade' : document.title,
-  });
+    page_title: document.title,
+  };
+  gtag('set', pagina);
+  // La vista automática de "config" usaría la dirección real (con ?q=): va apagada y se manda a mano.
   gtag('config', id, {
+    send_page_view: false,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
     ...(prueba && { debug_mode: true }),
   });
-  const s = document.createElement('script');
-  s.async = true;
-  s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`;
-  document.head.appendChild(s);
+  gtag('event', 'page_view', prueba ? { ...pagina, debug_mode: true } : pagina);
+  // gtag.js manda además su propia vista al cargar, con la dirección real de ese momento: no le hace
+  // caso a send_page_view ni a los valores limpios (comprobado en las peticiones collect). Por eso se
+  // carga después de DOMContentLoaded, cuando ya corrieron los scripts de la página y pase.js borró
+  // el ?q= de la barra.
+  const cargar = () => {
+    const s = document.createElement('script');
+    s.async = true;
+    s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`;
+    document.head.appendChild(s);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', cargar, { once: true });
+  else cargar();
 }
 
 /** Manda un evento a GA4. Sin GA (otro dominio, sin ID o bloqueado) no hace nada. */
@@ -101,29 +115,4 @@ if (activa && location.pathname === '/' && 'IntersectionObserver' in window) {
   document.querySelectorAll('main > section[id]').forEach((s) => vistas.observe(s));
 }
 
-/* ---------- 4. Panel del equipo ----------
-   staff.js avisa cada escritura que salió bien. Solo se manda qué se hizo: la ruta lleva el
-   número del jugador y nunca sale de aquí. Lo que no está en la lista no se mide. */
-const ACCIONES = [
-  ['POST', /^\/api\/staff\/login$/, null],
-  ['POST', /^\/api\/staff\/jugadores$/, 'jugador_nuevo'],
-  ['PATCH', /^\/api\/staff\/jugadores\/\d+$/, 'jugador_editado'],
-  ['POST', /^\/api\/staff\/jugadores\/\d+\/borrar$/, 'jugador_borrado'],
-  ['POST', /^\/api\/staff\/sellos$/, 'sello'],
-  ['POST', /^\/api\/staff\/sellos\/\d+\/anular$/, 'sello_anulado'],
-  ['POST', /^\/api\/staff\/canjes$/, 'canje'],
-  ['POST', /^\/api\/staff\/historias$/, 'historia'],
-  ['POST', /^\/api\/staff\/historias\/\d+\/usar$/, 'historia_usada'],
-];
-
-/** @param {string} metodo @param {string} ruta de la API, p. ej. "/api/staff/sellos" */
-function medirStaff(metodo, ruta) {
-  if (!activa) return;
-  const sinConsulta = String(ruta).split('?')[0];
-  const accion = ACCIONES.find(([m, re]) => m === metodo && re.test(sinConsulta));
-  if (!accion) return;
-  if (accion[2]) medir('staff_accion', { accion: accion[2] });
-  else medir('staff_ingreso');
-}
-
-window.voidAnalitica = { medir, medirStaff };
+window.voidAnalitica = { medir };

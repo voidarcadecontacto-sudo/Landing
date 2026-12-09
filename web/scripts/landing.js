@@ -154,8 +154,9 @@
   }
 
   /* ---------- 5. Conteo de clics ----------
-     Solo el tipo de botón, sin cookies ni datos de la persona (/privacidad/). Lo recibe
-     infra/lambda.mjs y, si está activo, Google Analytics (evento clic_contacto con "tipo").
+     Nuestro conteo lleva solo el tipo de botón, sin cookies ni datos de la persona. Lo recibe
+     infra/lambda.mjs. Si Google Analytics está activo, también le llega (evento clic_contacto con
+     "tipo"), con su cookie, como dice /privacidad/.
      Si falla, no pasa nada. scripts/reservas.js avisa con "void:evento". */
   var contar = function (tipo) {
     if (window.voidAnalitica) window.voidAnalitica.medir('clic_contacto', { tipo: tipo });

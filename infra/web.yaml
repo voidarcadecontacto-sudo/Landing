@@ -251,7 +251,8 @@ Resources:
         - { Key: Component, Value: cdn }
         - { Key: ManagedBy, Value: cloudformation }
   # Las CSP de la pagina y de staff son las mismas de public/_headers (Cloudflare).
-  # Lo unico de afuera es Google Analytics 4 (googletagmanager.com y google-analytics.com).
+  # Lo unico de afuera es Google Analytics 4 (googletagmanager.com y google-analytics.com), y
+  # solo en la pagina: el panel del equipo no lo carga y su CSP no abre nada de afuera.
   CabecerasSitio:
     Type: AWS::CloudFront::ResponseHeadersPolicy
     Properties:
@@ -282,7 +283,7 @@ Resources:
           StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, Override: true }
           ContentSecurityPolicy:
             Override: true
-            ContentSecurityPolicy: "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: https://*.google-analytics.com https://www.googletagmanager.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+            ContentSecurityPolicy: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
         CustomHeadersConfig:
           Items:
             - { Header: X-Robots-Tag, Value: 'noindex, nofollow', Override: true }

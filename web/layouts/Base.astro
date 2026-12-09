@@ -18,6 +18,8 @@ interface Props {
   schema?: Record<string, unknown>[];
   indexar?: boolean;
   bodyClass?: string;
+  /** false = sin Google Analytics (el panel del equipo). */
+  analitica?: boolean;
 }
 
 const {
@@ -29,10 +31,12 @@ const {
   schema,
   indexar = true,
   bodyClass,
+  analitica: conAnalitica = true,
 } = Astro.props;
 const canonica = new URL(ruta, negocio.url).href;
 // Google Analytics 4: el ID vive solo en config/analitica.json. Vacío = no carga en ninguna página.
-const ga4 = analitica.ga4.trim();
+// El panel del equipo nunca lo carga: ni el <meta> ni el script.
+const ga4 = conAnalitica ? analitica.ga4.trim() : '';
 const og = `${negocio.url}/img/og.jpg`;
 // "<" escapado: un texto nunca puede cerrar el <script>.
 const jsonld =
@@ -82,10 +86,14 @@ const jsonld =
     <link rel="preload" href={barlow} as="font" type="font/woff2" crossorigin />
     <slot name="head" />
     {ga4 && <meta name="ga4" content={ga4} />}
-    <script>
-      // Va en todas las páginas; sin el <meta name="ga4"> no hace nada (scripts/analitica.js).
-      import '../scripts/analitica.js';
-    </script>
+    {
+      conAnalitica && (
+        <script>
+          // Va en las páginas públicas; sin el <meta name="ga4"> no hace nada (scripts/analitica.js).
+          import '../scripts/analitica.js';
+        </script>
+      )
+    }
     {jsonld && <script is:inline type="application/ld+json" set:html={jsonld} />}
   </head>
   <body class={bodyClass}>

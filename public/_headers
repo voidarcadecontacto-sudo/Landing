@@ -7,7 +7,8 @@
 #   img-src data:     imágenes pequeñas incrustadas
 #   media-src blob:   los clips de la portada se descargan y se reproducen desde memoria
 #   connect-src       a dónde puede pedir datos la página
-# Google Analytics 4 (web/scripts/analitica.js) es lo único de afuera, en las dos reglas:
+# Google Analytics 4 (web/scripts/analitica.js) es lo único de afuera, y solo en la regla /*
+# (el panel /staff no lo carga):
 #   script-src  https://www.googletagmanager.com                 trae gtag.js
 #   connect-src https://*.google-analytics.com https://*.analytics.google.com
 #               https://www.googletagmanager.com                 envía las visitas y eventos
@@ -15,7 +16,8 @@
 # Si el sitio se construye con PUBLIC_API_PASE=https://otra-direccion (la API del Pase en
 # otro dominio), agrega esa dirección, sin ruta, a connect-src en la regla /*:
 #   connect-src 'self' https://otra-direccion https://*.google-analytics.com …
-# La de /staff NO se toca: el panel solo funciona en el mismo dominio de la API.
+# La de /staff NO se toca: el panel solo funciona en el mismo dominio de la API y no carga
+# nada de afuera, ni Google Analytics.
 
 /*
   X-Content-Type-Options: nosniff
@@ -44,4 +46,4 @@
   ! Content-Security-Policy
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' data: https://*.google-analytics.com https://www.googletagmanager.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
