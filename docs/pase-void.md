@@ -54,14 +54,16 @@ Fuente de las reglas: documento "Propuesta VOID ARCADE: Historia de Instagram + 
    día en Bogotá), **pero nunca después de `PROGRAM_END`**: `expires_at = min(issued_at + 30, PROGRAM_END)`.
    Una tarjeta vencida no recibe sellos ni canjes. Al poner un sello sin tarjeta
    activa, se entrega una nueva automáticamente.
-7. Nada (sellos, canjes, historias) se registra fuera de la temporada. Por eso, después de
+7. Nada (sellos, canjes, historias) se registra fuera de la temporada, y después de `PROGRAM_END`
+   tampoco se registran jugadores nuevos (409, mismo mensaje que los sellos). Por eso, después de
    `PROGRAM_END` toda tarjeta no completada se muestra **vencida** (aunque su `expires_at` sea
    posterior), sus premios como `bloqueado` y `missing` explica que la temporada terminó: la
    consulta nunca promete un premio que la caja no puede canjear. Si el dueño decide dar días de
    gracia para canjear, se cambia aquí primero (hoy no hay gracia).
 8. Solo el staff pone sellos. Cada sello guarda fecha, hora e iniciales del empleado.
-9. Anular un sello: admin siempre; cajero solo los suyos del mismo día. Requiere motivo. No se
-   borra nada: se marca `voided_at`.
+9. Anular un sello: admin; cajero solo los suyos del mismo día. Requiere motivo. No se
+   borra nada: se marca `voided_at`. Nadie puede anular un sello si la tarjeta quedaría con menos
+   sellos válidos que un premio ya canjeado (p. ej. el de 5 entregado: no baja de 5).
 10. Todo premio se registra en caja (POS) como venta con 100% de descuento — la UI lo recuerda.
 
 ### Historia de Instagram
@@ -119,8 +121,8 @@ Cada cambio lee lo último guardado (lecturas consistentes), valida la regla y e
 transacción, todo o nada, con condiciones:
 
 - **`ver`.** El jugador tiene un número `ver` que sube con cada cambio suyo: sellos, anulaciones, canjes,
-  tarjetas e historias. La escritura exige que `ver` siga igual al que se leyó. El jugador se lee
-  primero y su partición después: si alguien escribe entre las dos lecturas, el `ver` ya es viejo y la
+  tarjetas e historias (también marcar usada su hora gratis). La escritura exige que `ver` siga igual al
+  que se leyó. El jugador se lee primero y su partición después: si alguien escribe entre las dos lecturas, el `ver` ya es viejo y la
   escritura falla. Las historias, las estaciones y los contadores también llevan `ver`. Todo cambio del
   equipo sube el de `CONTADOR/staff` y toda reserva de ingreso, el de `CONTADOR/intentos`.
 - **Guardas en `UNICO`.** Lo que no se puede repetir tiene su propio elemento, que solo se crea si no
@@ -286,7 +288,10 @@ guarda, cambian las dos, y también el resumen impreso de `/privacidad/aviso/`.
   sigue en esa ventana hasta que pasan 35 días. Si se restaura una copia, hay que repetir los borrados hechos
   después de ella.
 - **Base anterior.** El bucket `void-arcade-<entorno>-base-<cuenta>` guarda `pase.sqlite` como quedó antes de
-  pasar a DynamoDB, con los datos de ese momento. No se borra solo: los borrados del panel no lo tocan.
+  pasar a DynamoDB, con los datos de ese momento. Los borrados del panel no lo tocan: se borra a mano después
+  de la primera publicación con DynamoDB (ver "Publicar" en [`infra/README.md`](../infra/README.md)).
+- **Historias sin dueño.** Si se borra el @ de una historia, o los datos de su jugador, la historia queda
+  `borrada`: sale de "Horas gratis pendientes" y su hora ya no se puede marcar usada. Sigue en las métricas.
 - **Riesgo aceptado.** Al borrar a alguien también se olvida que ya tuvo su historia de la semana. Si se registra
   otra vez, puede cobrar otra hora gratis esa misma semana. Evitarlo exigiría guardar su @ después de
   borrarlo. Como solo borra un admin, se acepta.

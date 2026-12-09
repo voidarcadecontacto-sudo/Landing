@@ -17,6 +17,7 @@ import {
   estadoPremios,
   estadoTarjeta,
   evaluarAnulacion,
+  evaluarAnulacionPremios,
   evaluarCanje,
   evaluarHistoria,
   evaluarSellos,
@@ -46,7 +47,7 @@ import {
   vistaTarjeta,
 } from '../api/reglas.js';
 import { hashPin, redDeIp } from '../api/auth.js';
-import { K } from '../api/db.js';
+import { borrarDatos, K, marcarHistoriaUsada, actualizarJugador } from '../api/db.js';
 import { MesaMemoria } from '../api/mesa.js';
 import worker from '../api/worker.js';
 
@@ -467,10 +468,17 @@ describe('reglas de historia', () => {
 
   test('vigencia de la hora gratis: 7 días', () => {
     assert.equal(vencimientoHoraHistoria('2026-12-28'), '2027-01-04');
-    const h = { used_at: null, expires_on: '2026-12-12' };
+    const h = { player_id: null, ig: 'cuenta', used_at: null, expires_on: '2026-12-12' };
     assert.equal(estadoHistoria(h, '2026-12-12'), 'pendiente');
     assert.equal(estadoHistoria(h, '2026-12-13'), 'vencida');
     assert.equal(estadoHistoria({ ...h, used_at: '2026-12-06T20:00:00Z' }, '2026-12-20'), 'usada');
+  });
+
+  test('sin @ ni jugador (datos borrados) la hora gratis ya no está pendiente', () => {
+    const h = { player_id: null, ig: null, used_at: null, expires_on: '2027-01-19' };
+    assert.equal(estadoHistoria(h, '2027-01-13'), 'borrada');
+    assert.equal(estadoHistoria({ ...h, used_at: '2027-01-12T20:00:00Z' }, '2027-01-13'), 'usada', 'la que ya se usó sigue usada');
+    assert.equal(estadoHistoria({ ...h, player_id: 4 }, '2027-01-13'), 'pendiente', 'la de un menor no tiene @ pero sí jugador');
   });
 });
 
@@ -490,6 +498,18 @@ describe('anular sellos', () => {
   test('no se anula dos veces', () => {
     const r = evaluarAnulacion({ sello: { ...sello, voided_at: 'x' }, staff: { id: 1, role: 'admin' }, hoy: '2026-12-05' });
     assert.equal(r.status, 409);
+  });
+
+  test('ni el admin deja un premio canjeado sin los sellos que lo respaldan', () => {
+    const admin = { id: 1, role: 'admin' };
+    const r5 = evaluarAnulacion({ sello, staff: admin, hoy: '2027-01-13', validos: 5, tiers: [3, 5] });
+    assert.deepEqual([r5.status, r5.error], [409, 'No se puede anular: el premio de 5 sellos ya se entregó con este sello.']);
+    assert.match(evaluarAnulacionPremios({ validos: 3, tiers: [3] }).error, /premio de 3 sellos ya se entregó/);
+    assert.ok(evaluarAnulacionPremios({ validos: 4, tiers: [3] }).ok, 'con 4 y el de 3 entregado quedan 3: sí se puede');
+    assert.ok(evaluarAnulacionPremios({ validos: 2, tiers: [] }).ok, 'sin premios entregados sí se puede');
+    assert.ok(evaluarAnulacion({ sello, staff: admin, hoy: '2027-01-13', validos: 3, tiers: [] }).ok);
+    // El cajero primero choca con su propia regla.
+    assert.equal(evaluarAnulacion({ sello, staff: { id: 3, role: 'cajero' }, hoy: '2026-12-05', validos: 5, tiers: [5] }).status, 403);
   });
 });
 
@@ -614,6 +634,242 @@ describe('tabla con datos de antes del ingreso con iniciales', () => {
   });
 });
 
+// ── Fin de temporada, premios entregados y cruces entre cajas ──────────────
+
+describe('panel después de la temporada y cambios a la vez', () => {
+  /**
+   * La mesa en memoria con un freno: mientras está puesto, ninguna escritura sale hasta que
+   * `lectores` peticiones hayan leído el jugador; y si dice `primero`, sale antes esa escritura.
+   * Así dos cajas leen lo mismo antes de escribir, siempre, sin depender de la suerte.
+   */
+  function mesaConFreno() {
+    const base = new MesaMemoria();
+    let freno = null;
+    const tipo = (ops) => {
+      if (ops.some((op) => op.poner?.pk === 'JUGADORES' && op.poner.deleted_at)) return 'borrar';
+      if (ops.some((op) => op.poner?.pk === 'HISTORIAS' && op.poner.used_at)) return 'marcar';
+      return 'otro';
+    };
+    const listo = (ops) => !freno || (freno.lecturas >= freno.lectores && (!freno.primero || freno.salio || tipo(ops) === freno.primero));
+    const mesa = {
+      leer: async (pk, sk) => {
+        if (freno && pk === 'JUGADORES') freno.lecturas += 1;
+        return base.leer(pk, sk);
+      },
+      leerVarios: (c) => base.leerVarios(c),
+      consultar: (pk, p) => base.consultar(pk, p),
+      recorrer: () => base.recorrer(),
+      async escribir(ops) {
+        // Si nadie llega a leer al jugador, la prueba falla en vez de quedarse esperando.
+        const limite = Date.now() + 2000;
+        while (!listo(ops)) {
+          if (Date.now() > limite) throw new Error('Freno: la otra petición nunca leyó al jugador antes de escribir.');
+          await new Promise((r) => setImmediate(r));
+        }
+        try {
+          return await base.escribir(ops);
+        } finally {
+          if (freno) freno.salio = true;
+        }
+      },
+      frenar: (opciones) => { freno = { lecturas: 0, salio: false, ...opciones }; },
+      soltar: () => { freno = null; },
+      volcar: () => base.volcar(),
+    };
+    return mesa;
+  }
+
+  async function panel() {
+    const mesa = mesaConFreno();
+    const env = {
+      DEV_NOW: '2026-12-05', PROGRAM_START: '2026-12-03', PROGRAM_END: '2027-01-12', SETUP_KEY: 'clave',
+      DB: { mesa, cupos: new Map() }, alGuardar() {},
+    };
+    let cookie = '';
+    const pedir = async (metodo, ruta, body, dia = '2026-12-05') => {
+      const res = await worker.fetch(new Request(`http://x/api/staff/${ruta}`, {
+        method: metodo,
+        headers: { 'content-type': 'application/json', 'x-ip-visitante': '10.0.0.1', 'x-dev-now': dia, cookie },
+        body: metodo === 'GET' ? undefined : JSON.stringify(body || {}),
+      }), env);
+      const nuevas = res.headers.getSetCookie().map((c) => c.split(';')[0]);
+      if (nuevas.length) cookie = nuevas.join('; ');
+      return { status: res.status, ...(await res.json()) };
+    };
+    const admin = await pedir('POST', 'setup', { setupKey: 'clave', name: 'Ana Admin', initials: 'AA', pin: '482915' });
+    assert.equal(admin.status, 201);
+    const jugador = async (body, dia) => {
+      const r = await pedir('POST', 'jugadores', { consent: true, ...body }, dia);
+      assert.equal(r.status, 201, r.error);
+      return r.player;
+    };
+    const sellar = async (playerId, kind, count, dia) => {
+      const r = await pedir('POST', 'sellos', { playerId, kind, count }, dia);
+      assert.equal(r.status, 200, r.error);
+      return r;
+    };
+    return { mesa, env, pedir, jugador, sellar, staffId: admin.staff.id };
+  }
+
+  test('después del 12 de enero no se registran jugadores; antes del inicio y el último día sí', async () => {
+    const { pedir, jugador } = await panel();
+    await jugador({ name: 'Antes Del Inicio', phone: '3000000011' }, '2026-12-01');
+    await jugador({ name: 'Ultimo Dia', phone: '3000000012' }, '2027-01-12');
+    const tarde = await pedir('POST', 'jugadores', { name: 'Muy Tarde', phone: '3000000013', consent: true }, '2027-01-13');
+    assert.equal(tarde.status, 409);
+    assert.equal(tarde.error, 'La temporada del Pase VOID terminó el 12 de enero de 2027. Ya no se registran jugadores, sellos, canjes ni historias.');
+    // Es el mismo aviso que para un sello fuera de temporada.
+    const sello = await pedir('POST', 'sellos', { playerId: 1, kind: 'horas', count: 1 }, '2027-01-13');
+    assert.deepEqual([sello.status, sello.error], [409, tarde.error]);
+    const lista = await pedir('GET', 'jugadores?q=Tarde', null, '2027-01-13');
+    assert.deepEqual(lista.jugadores, [], 'no quedó nadie a medias');
+  });
+
+  test('la hora gratis de una historia con los datos borrados sale de pendientes y no se puede usar', async () => {
+    const { pedir, jugador } = await panel();
+    const fin = '2027-01-12';
+    // Último día: una historia sin pase y otra de un jugador. Sus horas valen hasta el 19.
+    const suelta = await pedir('POST', 'historias', { ig: '@visita.final', station: 'PC 1', paidHourConfirmed: true, consent: true }, fin);
+    const ana = await jugador({ name: 'Ana Final', phone: '3000000021', ig: 'ana.final' }, fin);
+    const suya = await pedir('POST', 'historias', { playerId: ana.id, station: 'PC 2', paidHourConfirmed: true }, fin);
+    assert.deepEqual([suelta.status, suya.status], [201, 201]);
+    const dia = '2027-01-13';
+    const lista = async () => (await pedir('GET', `historias?desde=${fin}&hasta=${dia}`, null, dia)).historias;
+    assert.deepEqual((await lista()).map((h) => h.status), ['pendiente', 'pendiente']);
+    const metricasAntes = await pedir('GET', `metricas?semana=${fin}`, null, dia);
+    assert.equal((await pedir('GET', 'datos', null, dia)).pendientes, 2);
+
+    // Se borran los datos de las dos (la suelta por su @, la otra con el jugador).
+    assert.equal((await pedir('POST', `historias/${suelta.story.id}/borrar-cuenta`, {}, dia)).status, 200);
+    assert.equal((await pedir('POST', `jugadores/${ana.id}/borrar`, { confirm: ana.code }, dia)).status, 200);
+    const despues = await lista();
+    assert.deepEqual(despues.map((h) => [h.status, h.ig, h.playerId]), [['borrada', null, null], ['borrada', null, null]]);
+    for (const h of [suelta.story, suya.story]) {
+      const r = await pedir('POST', `historias/${h.id}/usar`, {}, dia);
+      assert.equal(r.status, 409);
+      assert.match(r.error, /se borraron: ya no se sabe de quién es/);
+    }
+    assert.deepEqual((await lista()).map((h) => h.usedAt), [null, null], 'nadie la marcó usada');
+    const datos = await pedir('GET', 'datos', null, dia);
+    assert.deepEqual([datos.historias, datos.pendientes], [0, 0]);
+    // Las métricas cuadran: las dos horas se entregaron y ninguna se usó.
+    const metricas = await pedir('GET', `metricas?semana=${fin}`, null, dia);
+    assert.deepEqual(metricas, metricasAntes);
+    assert.deepEqual([metricas.horasGratisEntregadas, metricas.horasGratisUsadas], [2, 0]);
+  });
+
+  test('no se anula un sello que respalda un premio ya entregado (ni siquiera el admin)', async () => {
+    const { pedir, jugador, sellar } = await panel();
+    const ana = await jugador({ name: 'Ana Llena', phone: '3000000031' });
+    await sellar(ana.id, 'horas', 2, '2026-12-05');
+    await sellar(ana.id, 'horas', 1, '2026-12-06');
+    await sellar(ana.id, 'comida', 1, '2026-12-06');
+    assert.equal((await pedir('POST', 'canjes', { playerId: ana.id, tier: 3 }, '2026-12-06')).status, 200);
+    await sellar(ana.id, 'comida', 1, '2026-12-07');
+    const llena = await pedir('POST', 'canjes', { playerId: ana.id, tier: 5 }, '2026-12-07');
+    assert.equal(llena.status, 200);
+    assert.equal(llena.cards[0].status, 'completada');
+    const ranking = await pedir('GET', 'ranking', null, '2027-01-13');
+
+    // Después de la temporada: el premio de 5 ya se entregó con esos 5 sellos.
+    const anular = (id, dia = '2027-01-13') => pedir('POST', `sellos/${id}/anular`, { reason: 'corrección' }, dia);
+    for (const s of llena.stamps) {
+      const r = await anular(s.id);
+      assert.equal(r.status, 409);
+      assert.equal(r.error, 'No se puede anular: el premio de 5 sellos ya se entregó con este sello.');
+    }
+    const ficha = await pedir('GET', `jugadores/${ana.id}`, null, '2027-01-13');
+    assert.deepEqual([ficha.cards[0].total, ficha.cards[0].prize5], [5, 'canjeado']);
+    assert.deepEqual(await pedir('GET', 'ranking', null, '2027-01-13'), ranking, 'el ranking no baja');
+
+    // Solo el premio de 3 entregado, con 4 sellos: se puede bajar a 3, no a 2.
+    const beto = await jugador({ name: 'Beto Tres', phone: '3000000032' });
+    await sellar(beto.id, 'horas', 2, '2026-12-05');
+    const b2 = await sellar(beto.id, 'comida', 2, '2026-12-06');
+    assert.equal((await pedir('POST', 'canjes', { playerId: beto.id, tier: 3 }, '2026-12-06')).status, 200);
+    assert.equal((await anular(b2.stamps[3].id)).status, 200, 'quedan 3: el premio de 3 sigue respaldado');
+    const r = await anular(b2.stamps[2].id);
+    assert.deepEqual([r.status, r.error], [409, 'No se puede anular: el premio de 3 sellos ya se entregó con este sello.']);
+    // Sin premios entregados, anular sigue igual que antes.
+    const caro = await jugador({ name: 'Caro Sin Premio', phone: '3000000033' });
+    const c1 = await sellar(caro.id, 'horas', 1, '2026-12-05');
+    assert.equal((await anular(c1.stamps[0].id, '2026-12-05')).status, 200);
+  });
+
+  test('el mismo teléfono guardado dos veces a la vez no da "ya está registrado"', async () => {
+    const { mesa, env, jugador } = await panel();
+    const ana = await jugador({ name: 'Ana Doble', phone: '3000000041' }, '2027-01-12');
+    mesa.frenar({ lectores: 2 });
+    const r = await Promise.allSettled([
+      actualizarJugador(env.DB, ana.id, { phone: '573000000042' }),
+      actualizarJugador(env.DB, ana.id, { phone: '573000000042' }),
+    ]);
+    mesa.soltar();
+    assert.deepEqual(r.map((x) => x.status), ['fulfilled', 'fulfilled'], r.map((x) => x.reason?.message).join(' | '));
+    const filas = mesa.volcar();
+    assert.equal(filas.find((x) => x.pk === 'JUGADORES').phone, '573000000042');
+    assert.deepEqual(filas.filter((x) => x.pk === 'UNICO').map((x) => [x.sk, x.id]), [['tel#573000000042', ana.id]]);
+
+    // Con el teléfono de OTRO jugador sí es un dato repetido.
+    const beto = await jugador({ name: 'Beto Otro', phone: '3000000043' }, '2027-01-12');
+    await assert.rejects(actualizarJugador(env.DB, beto.id, { phone: '573000000042' }), /UNIQUE constraint failed/);
+  });
+
+  for (const primero of ['marcar', 'borrar']) {
+    test(`marcar usada y borrar al jugador a la vez quedan coherentes (${primero} escribe primero)`, async () => {
+      const { mesa, env, pedir, jugador, staffId } = await panel();
+      const ana = await jugador({ name: 'Ana Cruce', phone: '3000000051' });
+      const h = (await pedir('POST', 'historias', { playerId: ana.id, station: 'PC 1', paidHourConfirmed: true })).story;
+      const ahoraIso = '2026-12-06T20:00:00.000Z';
+      mesa.frenar({ lectores: 2, primero });
+      const [marcada] = await Promise.all([
+        marcarHistoriaUsada(env.DB, { id: h.id, staffId, ahoraIso }),
+        borrarDatos(env.DB, ana.id, { staffId, ahoraIso }),
+      ]);
+      mesa.soltar();
+      const fila = mesa.volcar().find((x) => x.pk === 'HISTORIAS');
+      assert.equal(marcada, primero === 'marcar', 'marcar solo dice que sí si alcanzó a marcarla');
+      assert.equal(fila.used_at != null, marcada, 'y la marca quedó guardada exactamente en ese caso');
+      assert.deepEqual([fila.player_id, fila.ig], [null, null], 'el borrado siempre termina');
+      const vista = (await pedir('GET', 'historias?desde=2026-12-05&hasta=2026-12-06', null, '2026-12-06')).historias[0];
+      assert.equal(vista.status, marcada ? 'usada' : 'borrada');
+    });
+  }
+
+  test('borrar a un jugador con muchas historias no pisa la marca de una historia suelta con su @', async () => {
+    const { mesa, env, pedir, jugador, staffId } = await panel();
+    const ana = await jugador({ name: 'Ana Muchas', phone: '3000000061', ig: 'ana.muchas' });
+    const h = (await pedir('POST', 'historias', { playerId: ana.id, station: 'PC 1', paidHourConfirmed: true })).story;
+    const fila = mesa.volcar().find((x) => x.pk === 'HISTORIAS' && x.id === h.id);
+    // 100 historias más del jugador (para que el borrado no quepa en una escritura) y una suelta con su @.
+    const sk = (id) => String(id).padStart(8, '0');
+    const copias = Array.from({ length: 100 }, (_, i) => ({ poner: { ...fila, id: 1000 + i, sk: sk(1000 + i), ver: 1 } }));
+    await mesa.escribir(copias);
+    const suelta = { ...fila, id: 2000, sk: sk(2000), player_id: null, player_name: null, player_code: null, ig: 'ana.muchas', ver: 1 };
+    await mesa.escribir([{ poner: suelta }]);
+    const ahoraIso = '2026-12-06T20:00:00.000Z';
+    // Justo cuando el borrado ya leyó todo y va a escribir, otra caja marca usada la hora suelta.
+    let marcada = null;
+    const conCruce = {
+      ...mesa,
+      async escribir(ops) {
+        if (marcada === null && ops.some((op) => op.poner?.pk === 'JUGADORES' && op.poner.deleted_at)) {
+          marcada = await marcarHistoriaUsada(env.DB, { id: suelta.id, staffId, ahoraIso });
+        }
+        return mesa.escribir(ops);
+      },
+    };
+    const r = await borrarDatos({ ...env.DB, mesa: conCruce }, ana.id, { staffId, ahoraIso });
+    assert.equal(marcada, true);
+    assert.deepEqual(r, { jugadores: 1, historias: 102 });
+    const historias = mesa.volcar().filter((x) => x.pk === 'HISTORIAS');
+    assert.ok(historias.every((x) => x.player_id == null && x.ig == null), 'el borrado termina con todas');
+    const final = historias.find((x) => x.id === suelta.id);
+    assert.equal(final.used_at, ahoraIso, 'la marca de usada no se perdió');
+    assert.equal(estadoHistoria(final, '2026-12-06'), 'usada');
+  });
+});
+
 // ── /pase/: la API caída no es lo mismo que "no existe ese jugador" ────────
 
 describe('pase.js distingue un fallo del servicio de un jugador inexistente', () => {
@@ -631,10 +887,12 @@ describe('pase.js distingue un fallo del servicio de un jugador inexistente', ()
     });
     const guardado = { 'voidPase.codigo': 'V-0012' };
     const location = { pathname: '/pase/', search, hash: '', origin: 'https://x' };
+    const urls = [];
     const contexto = {
       document: { querySelector: (s) => (elementos[s] ??= elemento()) },
       localStorage: { getItem: (k) => guardado[k] ?? null, setItem: (k, v) => { guardado[k] = v; }, removeItem: (k) => { delete guardado[k]; } },
-      history: { replaceState: (a, b, url) => { location.url = url; } },
+      // Toda dirección que la página escribe en la barra queda en `urls`.
+      history: { state: null, replaceState: (a, b, url) => { location.url = url; urls.push(url); } },
       location,
       URLSearchParams,
       setTimeout: () => 0,
@@ -643,7 +901,7 @@ describe('pase.js distingue un fallo del servicio de un jugador inexistente', ()
     contexto.window = contexto;
     runInNewContext(codigo, contexto);
     await new Promise((listo) => setTimeout(listo, 20));
-    return { recordado: guardado['voidPase.codigo'], url: location.url, texto: elementos['#mi-pase-cuerpo'].innerHTML };
+    return { recordado: guardado['voidPase.codigo'], url: location.url, urls, texto: elementos['#mi-pase-cuerpo'].innerHTML };
   }
   const json = (status, data) => () => Response.json(data, { status });
 
@@ -658,10 +916,10 @@ describe('pase.js distingue un fallo del servicio de un jugador inexistente', ()
   ]) {
     test(`${caso}: avisa y conserva el código`, async () => {
       const r = await abrir(respuesta);
-      assert.equal(r.recordado, 'V-0012');
+      assert.equal(r.recordado, 'V-0012', 'el código queda guardado: recargar vuelve a intentar');
       assert.match(r.texto, aviso);
       assert.doesNotMatch(r.texto, /No encontramos/);
-      assert.equal(r.url, '/pase/?q=V-0012', 'recargar vuelve a intentar');
+      assert.deepEqual(r.urls, [], 'el código nunca se escribe en la dirección');
     });
   }
 
@@ -669,13 +927,23 @@ describe('pase.js distingue un fallo del servicio de un jugador inexistente', ()
     const r = await abrir(json(404, { error: 'No encontramos ese jugador.' }));
     assert.equal(r.recordado, undefined);
     assert.match(r.texto, /No encontramos ese jugador/);
-    assert.equal(r.url, '/pase/');
+    assert.deepEqual(r.urls, [], 'la dirección no se toca');
   });
 
   test('un enlace a un jugador que no existe no borra el código propio', async () => {
     const r = await abrir(json(404, { error: 'No encontramos ese jugador.' }), '?q=V-0007');
     assert.equal(r.recordado, 'V-0012');
     assert.match(r.texto, /No encontramos ese jugador/);
+    assert.deepEqual(r.urls, ['/pase/'], 'el ?q= del enlace se borra de la barra');
+  });
+
+  test('un enlace con ?q= y campañas: se borra solo el ?q= y el código no vuelve a la dirección', async () => {
+    const r = await abrir(json(200, {
+      alias: '@ana***', code: 'V-0012', season: { stamps: 0, cardsCompleted: 0, rank: null }, storyThisWeek: { used: false, rewardPending: false },
+      card: null, program: { start: '2026-12-03', end: '2027-01-12' },
+    }), '?q=V-0012&utm_source=instagram');
+    assert.equal(r.recordado, 'V-0012');
+    assert.deepEqual(r.urls, ['/pase/?utm_source=instagram']);
   });
 
   test('200: pinta el pase', async () => {
@@ -687,5 +955,6 @@ describe('pase.js distingue un fallo del servicio de un jugador inexistente', ()
     assert.equal(r.recordado, 'V-0012');
     assert.match(r.texto, />Comida</);
     assert.doesNotMatch(r.texto, /undefined|NaN|Invalid/);
+    assert.deepEqual(r.urls, [], 'consultar no escribe el código en la dirección');
   });
 });

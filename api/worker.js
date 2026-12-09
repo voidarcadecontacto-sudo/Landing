@@ -94,6 +94,11 @@ function exigirTemporada(ctx) {
   }
 }
 
+/** Jugadores: se registran desde antes del inicio (no pierden días), pero no después del fin. */
+function exigirTemporadaAbierta(ctx) {
+  if (ctx.hoy > ctx.fin) throw new HttpError(409, mensajeFueraDeTemporada(ctx.hoy, ctx.inicio, ctx.fin));
+}
+
 async function detalle(ctx, playerId) {
   const d = await db.detalleJugador(ctx.db, playerId, ctx);
   if (!d) throw new HttpError(404, 'No encontramos ese jugador.');
@@ -338,6 +343,8 @@ async function postJugador(ctx) {
         : 'Falta la autorización del jugador para guardar sus datos. Sin ella no se puede registrar.',
     );
   }
+  // Después del fin quedaría sin tarjeta activa y sin poder recibir sellos.
+  exigirTemporadaAbierta(ctx);
   await verificarDuplicados(ctx, { phone, ig });
   const id = await db.crearJugador(ctx.db, {
     name, phone, ig, isMinor, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso, hoy: ctx.hoy,
@@ -482,7 +489,15 @@ async function postAnularSello(ctx) {
   if (reason.length > 200) throw new HttpError(400, 'El motivo es muy largo (máximo 200 caracteres).');
   const sello = await db.selloPorId(ctx.db, id);
   if (!sello || !(await db.jugadorPorId(ctx.db, sello.player_id))) throw new HttpError(404, 'No encontramos ese sello.');
-  exigir(evaluarAnulacion({ sello, staff: ctx.staff, hoy: ctx.hoy }));
+  // Un premio ya entregado no puede quedar sin sus sellos. db.anularSello lo vuelve a exigir.
+  const [sellos, canjes] = await Promise.all([db.sellosDeTarjeta(ctx.db, sello.card_id), db.canjesDeTarjeta(ctx.db, sello.card_id)]);
+  exigir(evaluarAnulacion({
+    sello,
+    staff: ctx.staff,
+    hoy: ctx.hoy,
+    validos: sellos.filter((s) => !s.voided_at).length,
+    tiers: canjes.map((c) => c.tier),
+  }));
   await db.anularSello(ctx.db, { id, reason, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso });
   return json(vistaDetalle(await detalle(ctx, sello.player_id)));
 }
@@ -614,15 +629,24 @@ async function postHistoria(ctx) {
   );
 }
 
+/** La hora gratis de esta historia se puede marcar usada, o el 409 que explica por qué no. */
+function exigirHoraPendiente(h, hoy) {
+  if (!h) throw new HttpError(404, 'No encontramos esa historia.');
+  const estado = estadoHistoria(h, hoy);
+  if (estado === 'usada') throw new HttpError(409, 'Esta hora gratis ya se había usado.');
+  if (estado === 'borrada') throw new HttpError(409, 'Los datos de esta historia se borraron: ya no se sabe de quién es y su hora gratis no se puede usar.');
+  if (estado === 'vencida') throw new HttpError(409, `Esta hora gratis venció el ${fechaLarga(h.expires_on)}.`);
+}
+
 async function postUsarHistoria(ctx) {
   const id = idDeRuta(ctx.params.id, 'historia');
   await leerJson(ctx.request);
-  const h = await db.historiaPorId(ctx.db, id);
-  if (!h) throw new HttpError(404, 'No encontramos esa historia.');
-  const estado = estadoHistoria(h, ctx.hoy);
-  if (estado === 'usada') throw new HttpError(409, 'Esta hora gratis ya se había usado.');
-  if (estado === 'vencida') throw new HttpError(409, `Esta hora gratis venció el ${fechaLarga(h.expires_on)}.`);
-  await db.marcarHistoriaUsada(ctx.db, { id, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso });
+  exigirHoraPendiente(await db.historiaPorId(ctx.db, id), ctx.hoy);
+  // db.marcarHistoriaUsada lo vuelve a exigir sobre lo último guardado (otra caja, o un borrado a la vez).
+  if (!(await db.marcarHistoriaUsada(ctx.db, { id, staffId: ctx.staff.id, ahoraIso: ctx.ahoraIso }))) {
+    exigirHoraPendiente(await db.historiaPorId(ctx.db, id), ctx.hoy);
+    throw new HttpError(409, MENSAJE_CRUCE);
+  }
   return json({ story: db.vistaHistoria(await db.historiaPorId(ctx.db, id), ctx.hoy) });
 }
 

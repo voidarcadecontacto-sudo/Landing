@@ -115,7 +115,6 @@
       }
       throw err;
     }
-    if (method !== 'GET') window.voidAnalitica?.medirStaff(method, path); // Google Analytics: solo qué se hizo
     return data;
   }
 
@@ -480,6 +479,7 @@
     }
   }
   /** Admin: si la temporada terminó y siguen guardados datos de clientes, se avisa en todas las páginas. */
+  let datosPendientes = 0; // horas gratis sin usar: el diálogo de borrar todo avisa que se pierden
   async function loadDatos() {
     const aviso = $('#aviso-datos');
     aviso.hidden = true;
@@ -491,6 +491,7 @@
       return; // es solo un aviso: se vuelve a pedir al entrar o abrir Equipo
     }
     const quedan = d.jugadores + d.historias > 0;
+    datosPendientes = d.pendientes || 0;
     const cuantos = `${plural(d.jugadores, 'jugador', 'jugadores')} y ${plural(d.historias, 'historia', 'historias')}`;
     aviso.hidden = !(d.terminada && quedan);
     aviso.innerHTML = `La temporada terminó y siguen guardados los datos de ${cuantos}. <a href="#/equipo">Revisar y borrar</a>`;
@@ -498,14 +499,15 @@
     $('#datos-texto').textContent = !quedan
       ? 'No hay datos personales de clientes guardados.'
       : d.terminada
-        ? `La temporada terminó el ${fDate(d.fin, { year: true })}. Siguen guardados los datos de ${cuantos}.${d.pendientes ? ` Ojo: ${plural(d.pendientes, 'hora gratis sigue', 'horas gratis siguen')} sin usar y sin vencer. Si borras ahora, no sabrás de quién son.` : ''}`
+        ? `La temporada terminó el ${fDate(d.fin, { year: true })}. Siguen guardados los datos de ${cuantos}.${d.pendientes ? ` Ojo: ${plural(d.pendientes, 'hora gratis sigue', 'horas gratis siguen')} sin usar y sin vencer. Si borras ahora, esas horas ya no se podrán usar.` : ''}`
         : `Hay datos de ${cuantos}. Desde el día siguiente al ${fDate(d.fin, { year: true })}, cuando termina la temporada, aquí podrás borrarlos todos. No se borran solos.`;
   }
   $('#datos-borrar').addEventListener('click', () => {
     openDialog({
       title: '¿Borrar los datos de todos?',
       html: `<p>Se borran nombre, teléfono e Instagram de <strong>todos</strong> los jugadores y de las historias.</p>
-        <p>Quedan los conteos de las métricas. Nadie podrá volver a consultar su pase.</p>
+        <p>Quedan los conteos de las métricas. Nadie podrá volver a consultar su pase.</p>${datosPendientes ? `
+        <p>${plural(datosPendientes, 'hora gratis sin usar ya no se podrá', 'horas gratis sin usar ya no se podrán')} usar.</p>` : ''}
         <p class="banner banner--warn">No se puede deshacer.</p>`,
       field: 'text',
       fieldLabel: 'Para confirmar escribe BORRAR TODO',
@@ -525,7 +527,31 @@
     if (!p || p.active) return '';
     return p.today < p.start
       ? `La temporada del Pase VOID arranca el ${fDate(p.start)}. Puedes registrar jugadores, pero los sellos, canjes e historias solo se aceptan desde esa fecha.`
-      : `La temporada terminó el ${fDate(p.end)}. Ya no se registran sellos, canjes ni historias.`;
+      : `La temporada terminó el ${fDate(p.end)}. Ya no se registran jugadores, sellos, canjes ni historias.`;
+  }
+  /** Por qué no se puede sellar, canjear ni registrar historias hoy (texto corto), o '' si se puede. */
+  function seasonBlock() {
+    const p = state.programa;
+    if (!p || p.active) return '';
+    return p.today < p.start ? `Arranca el ${fDate(p.start, { weekday: false })}` : 'La temporada terminó';
+  }
+  /** Después del fin tampoco se registran jugadores (antes del inicio sí). */
+  const seasonOver = () => Boolean(state.programa && state.programa.today > state.programa.end);
+  /**
+   * Deshabilita el botón de enviar de un formulario y explica por qué con un aviso al principio
+   * (`texto` vacío lo quita). El servidor igual lo rechaza: esto solo evita llenar el formulario en vano.
+   */
+  function formSeason(form, texto) {
+    let aviso = $('[data-aviso-temporada]', form);
+    if (texto && !aviso) {
+      form.insertAdjacentHTML('afterbegin', '<p class="banner banner--warn" data-aviso-temporada></p>');
+      aviso = $('[data-aviso-temporada]', form);
+    }
+    if (aviso) {
+      aviso.textContent = texto;
+      aviso.hidden = !texto;
+    }
+    $('button[type=submit]', form).disabled = Boolean(texto);
   }
 
   async function signedIn(staff) {
@@ -713,6 +739,7 @@
       else if (!/^v-?\d+$/i.test(q)) fNuevo.elements.name.value = q;
     }
     syncMinor();
+    formSeason(fNuevo, seasonOver() ? seasonWarning() : '');
     fNuevo.elements.name.focus();
   }
   fNuevo.addEventListener('submit', (e) => {
@@ -814,6 +841,14 @@
     if (state.me.role === 'admin') return true;
     return s.staffId === state.me.id && s.visitDate === state.player.today.date;
   }
+  /** Premio canjeado que este sello respalda (5 o 3), o 0. Anularlo lo dejaría sin sus sellos. */
+  function prizeBacked(s) {
+    const k = state.player.cards.find((x) => x.id === s.cardId);
+    if (!k || s.voidedAt) return 0;
+    if (k.prize5 === 'canjeado' && k.total - 1 < 5) return 5;
+    if (k.prize3 === 'canjeado' && k.total - 1 < 3) return 3;
+    return 0;
+  }
 
   function renderFicha() {
     const d = state.player;
@@ -866,7 +901,7 @@
         <div class="stamp-card">
           <p class="stamp-card__name">Sin tarjeta activa</p>
           <ol class="stamp-card__slots">${renderSlots(null)}</ol>
-          <p class="stamp-card__missing">${last ? `Su tarjeta n.º ${last.seq} está ${last.status === 'vencida' ? 'vencida' : 'completada'}. ` : ''}Con el próximo sello se le entrega una tarjeta nueva automáticamente.</p>
+          <p class="stamp-card__missing">${last ? `Su tarjeta n.º ${last.seq} está ${last.status === 'vencida' ? 'vencida' : 'completada'}. ` : ''}${seasonOver() ? 'La temporada terminó: ya no se entregan tarjetas.' : seasonBlock() ? `${seasonBlock()}: desde ese día, con el primer sello se le entrega su tarjeta.` : 'Con el próximo sello se le entrega una tarjeta nueva automáticamente.'}</p>
         </div>`;
     }
 
@@ -876,13 +911,15 @@
     // Con tarjeta activa se avisa antes de tocar; sin tarjeta, el servidor entrega una nueva.
     const horasFull = Boolean(c && c.horas >= 3);
     const cardFull = Boolean(c && c.total >= 5);
-    const noDouble = remaining < 2 || Boolean(c && c.total >= 4);
+    // Fuera de temporada el servidor rechaza sellos, canjes e historias: los botones no se ofrecen.
+    const closed = seasonBlock();
+    const noDouble = remaining < 2 || Boolean(c && c.total >= 4) || Boolean(closed);
     if (noDouble) state.qty = 1;
     // La fila de cantidad siempre está (deshabilitada si no aplica) para que los
     // botones grandes no cambien de lugar entre un toque y otro.
     const qtyHtml = `<div class="qty" role="radiogroup" aria-label="Cantidad de sellos">
           <span class="field__label">Cantidad</span>
-          <label class="option"><input type="radio" name="qty" value="1"${state.qty === 1 ? ' checked' : ''}${stampBlocked || cardFull ? ' disabled' : ''}><span>1 sello</span></label>
+          <label class="option"><input type="radio" name="qty" value="1"${state.qty === 1 ? ' checked' : ''}${stampBlocked || cardFull || closed ? ' disabled' : ''}><span>1 sello</span></label>
           <label class="option"><input type="radio" name="qty" value="2"${state.qty === 2 ? ' checked' : ''}${noDouble ? ' disabled' : ''}><span>2 sellos (x2)</span></label>
         </div>`;
     const warn = seasonWarning();
@@ -891,11 +928,12 @@
     const prizeBtn = (tier) => {
       const st = c ? c[`prize${tier}`] : 'bloqueado';
       let reason = '';
-      if (!c) reason = 'Sin tarjeta activa.';
+      if (closed) reason = `${closed}.`;
+      else if (!c) reason = 'Sin tarjeta activa.';
       else if (st === 'canjeado') reason = 'Ya se canjeó en esta tarjeta.';
       else if (st === 'bloqueado') reason = tier === 3 ? `Necesita 3 sellos (tiene ${c.total}).` : `Necesita 5 sellos y mínimo 2 de comida (tiene ${c.total} y ${c.comida}).`;
       else if (t.storyToday) reason = 'Hoy recibió premio de historia: canjea en su próxima visita.';
-      const ready = st === 'disponible' && !t.storyToday;
+      const ready = st === 'disponible' && !t.storyToday && !closed;
       return `<button type="button" class="btn prizebtn${ready ? ' btn--primary' : ''}" data-tier="${tier}"${ready ? '' : ' disabled'}>
         <span class="prizebtn__n">${tier}</span>
         <span class="prizebtn__txt"><b>Canjear premio de ${tier}</b><span>${ready ? PRIZE_TXT[tier] : esc(reason)}</span></span>
@@ -912,7 +950,8 @@
             <span class="row__title">${esc(fDate(s.visitDate))} · ${esc(fTime(s.createdAt))}</span>
             <span class="row__meta">Tarjeta n.º ${s.cardSeq} · puso ${esc(s.staff || '?')}${s.voidedAt ? ` · anulado por ${esc(s.voidedBy || '?')}: ${esc(s.voidReason)}` : ''}</span>
           </div>
-          ${canVoid(s) ? `<div class="row__side"><button type="button" class="btn btn--oscuro btn--sm" data-void="${s.id}">Anular</button></div>` : ''}
+          ${canVoid(s) && prizeBacked(s) ? `<div class="row__side"><span class="note">No se puede anular: el premio de ${prizeBacked(s)} sellos ya se entregó con este sello</span></div>` : ''}
+          ${canVoid(s) && !prizeBacked(s) ? `<div class="row__side"><button type="button" class="btn btn--oscuro btn--sm" data-void="${s.id}">Anular</button></div>` : ''}
         </li>`).join('')
       : '<li class="rows__empty">Aún no tiene sellos.</li>';
 
@@ -948,7 +987,7 @@
           <p class="phead__meta">${meta.join('')}<span>${seasonTxt}</span></p>
           <div class="actions">
             <a class="btn btn--oscuro btn--sm" href="#/jugador/${p.id}/editar">Editar datos</a>
-            <button class="btn btn--oscuro btn--sm" type="button" id="f-story">Historia de Instagram</button>
+            <button class="btn btn--oscuro btn--sm" type="button" id="f-story"${closed ? ` disabled title="${esc(closed)}: no se registran historias"` : ''}>Historia de Instagram</button>
             ${p.consentAt ? '' : '<button class="btn btn--oscuro btn--sm" type="button" id="f-consent">Registrar autorización</button>'}
           </div>
         </header>
@@ -970,12 +1009,12 @@
               <h2 class="panel__title" id="t-sellar">Poner sello</h2>
               ${qtyHtml}
               <div class="bigbtns">
-                <button type="button" class="btn btn--primary bigbtn" data-kind="horas"${stampBlocked || horasFull || cardFull ? ' disabled' : ''}>${ICON('i-clock')}2 horas pagadas<small>${horasFull ? 'Ya tiene 3 de horas (máx.)' : 'Las horas gratis no suman'}</small></button>
-                <button type="button" class="btn btn--ghost bigbtn" data-kind="comida"${stampBlocked || cardFull ? ' disabled' : ''}>${ICON('i-food')}Comida ≥ $20.000<small>El valor de un ramen o más</small></button>
+                <button type="button" class="btn btn--primary bigbtn" data-kind="horas"${closed || stampBlocked || horasFull || cardFull ? ' disabled' : ''}>${ICON('i-clock')}2 horas pagadas<small>${closed ? esc(closed) : horasFull ? 'Ya tiene 3 de horas (máx.)' : 'Las horas gratis no suman'}</small></button>
+                <button type="button" class="btn btn--ghost bigbtn" data-kind="comida"${closed || stampBlocked || cardFull ? ' disabled' : ''}>${ICON('i-food')}Comida ≥ $20.000<small>${closed ? esc(closed) : 'El valor de un ramen o más'}</small></button>
               </div>
-              ${stampBlocked ? '<p class="banner banner--warn">Ya tiene 2 sellos hoy. El próximo sello va en su siguiente visita.</p>' : ''}
-              ${!stampBlocked && cardFull ? '<p class="banner banner--warn">La tarjeta ya tiene 5 sellos. Canjea el premio de 5 para entregarle una tarjeta nueva.</p>' : ''}
-              ${!stampBlocked && !cardFull && horasFull ? '<p class="banner">La tarjeta ya tiene 3 sellos de horas (el máximo). Los que faltan son de comida.</p>' : ''}
+              ${!closed && stampBlocked ? '<p class="banner banner--warn">Ya tiene 2 sellos hoy. El próximo sello va en su siguiente visita.</p>' : ''}
+              ${!closed && !stampBlocked && cardFull ? '<p class="banner banner--warn">La tarjeta ya tiene 5 sellos. Canjea el premio de 5 para entregarle una tarjeta nueva.</p>' : ''}
+              ${!closed && !stampBlocked && !cardFull && horasFull ? '<p class="banner">La tarjeta ya tiene 3 sellos de horas (el máximo). Los que faltan son de comida.</p>' : ''}
             </section>
             <section class="panel marco" aria-labelledby="t-premios">
               <h2 class="panel__title" id="t-premios">Premios</h2>
@@ -1139,7 +1178,7 @@
     openDialog({
       title: '¿Borrar sus datos personales?',
       html: `<p>Se borran el nombre, el teléfono y el Instagram de <strong>${esc(p.name)} (${esc(p.code)})</strong>, también en sus historias.</p>
-        <p>Pierde su tarjeta y sus sellos. En las métricas solo quedan los conteos.</p>
+        <p>Pierde su tarjeta y sus sellos. Si tiene una hora gratis sin usar, ya no se podrá usar. En las métricas solo quedan los conteos.</p>
         <p class="banner banner--warn">No se puede deshacer.</p>`,
       field: 'text',
       fieldLabel: `Para confirmar escribe su código: ${p.code}`,
@@ -1215,6 +1254,7 @@
       pendiente: ['badge--warn', 'Hora pendiente'],
       usada: ['', 'Usada'],
       vencida: ['badge--danger', 'Vencida'],
+      borrada: ['', 'Sin dueño'],
     }[h.status] || ['', h.status];
     const venceHoy = h.status === 'pendiente' && h.expiresOn === today();
     const extra = [
@@ -1225,12 +1265,12 @@
       <div class="row__main">
         <span class="row__title">${esc(storyWho(h))}</span>
         <span class="row__meta">${esc(h.station)} · ${esc(fDate(h.visitDate))} ${esc(fTime(h.createdAt))} · registró ${esc(h.staff || '?')}${extra ? ` · ${esc(extra)}` : ''}</span>
-        <span class="row__meta">${h.status === 'usada' ? `Hora usada ${esc(fDateTime(h.usedAt))} (${esc(h.usedBy || '?')})` : `Usar hasta ${esc(fDate(h.expiresOn))}${venceHoy ? ' (vence hoy)' : ''}`}</span>
+        <span class="row__meta">${h.status === 'usada' ? `Hora usada ${esc(fDateTime(h.usedAt))} (${esc(h.usedBy || '?')})` : h.status === 'borrada' ? 'Sus datos se borraron: la hora gratis ya no se puede usar.' : `Usar hasta ${esc(fDate(h.expiresOn))}${venceHoy ? ' (vence hoy)' : ''}`}</span>
       </div>
       <div class="row__side">
         <span class="badge ${st[0]}">${st[1]}</span>
         ${h.status === 'pendiente' ? `<button type="button" class="btn btn--primary btn--sm" data-use="${h.id}" data-who="${esc(storyWho(h))}">Marcar usada</button>` : ''}
-        ${!h.playerId && h.ig && state.me.role === 'admin' ? `<button type="button" class="btn btn--oscuro btn--sm" data-forget="${h.id}" data-who="${esc(storyWho(h))}">Borrar su @</button>` : ''}
+        ${!h.playerId && h.ig && state.me.role === 'admin' ? `<button type="button" class="btn btn--oscuro btn--sm" data-forget="${h.id}" data-who="${esc(storyWho(h))}"${h.status === 'pendiente' ? ' data-pending' : ''}>Borrar su @</button>` : ''}
       </div>
     </li>`;
   }
@@ -1248,10 +1288,10 @@
     });
   }
 
-  function forgetStory(id, who) {
+  function forgetStory(id, who, pending) {
     openDialog({
       title: '¿Borrar su Instagram?',
-      html: `<p>La historia de <strong>${esc(who)}</strong> queda sin cuenta. Sigue contando en las métricas.</p><p class="banner banner--warn">No se puede deshacer.</p>`,
+      html: `<p>La historia de <strong>${esc(who)}</strong> queda sin cuenta. Sigue contando en las métricas.</p>${pending ? '<p>Su hora gratis sin usar ya no se podrá usar: no se sabrá de quién es.</p>' : ''}<p class="banner banner--warn">No se puede deshacer.</p>`,
       confirmLabel: 'Sí, borrar',
       danger: true,
       onConfirm: async () => {
@@ -1302,6 +1342,8 @@
     $('#h-result').hidden = true;
     fHist.hidden = false;
     syncStoryForm();
+    // Las horas pendientes se siguen marcando; solo el registro de historias nuevas se cierra.
+    formSeason(fHist, seasonWarning());
     loadStories();
   }
 
@@ -1322,7 +1364,7 @@
     const useBtn = e.target.closest('[data-use]');
     if (useBtn) useStory(Number(useBtn.dataset.use), useBtn.dataset.who, loadStories);
     const forgetBtn = e.target.closest('[data-forget]');
-    if (forgetBtn) forgetStory(Number(forgetBtn.dataset.forget), forgetBtn.dataset.who);
+    if (forgetBtn) forgetStory(Number(forgetBtn.dataset.forget), forgetBtn.dataset.who, forgetBtn.hasAttribute('data-pending'));
   });
 
   async function resolveMinor(codeRaw) {

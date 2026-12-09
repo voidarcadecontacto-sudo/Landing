@@ -186,9 +186,12 @@ describe('infra/lambda.mjs', () => {
     assert.deepEqual(lineas(), [], 'ya estaba borrada');
 
     assert.equal((await panel('POST', 'datos/borrar', { confirm: 'BORRAR TODO' })).estado, 409, 'en temporada');
+    await alta(3);
     t.mock.timers.setTime(new Date('2027-01-20T20:00:00Z').getTime());
     await panel('POST', 'login', { initials: 'AN', pin: '482915' });
-    await alta(3);
+    const tarde = await panel('POST', 'jugadores', { name: 'Secreto 4', phone: '3000000004', consent: true });
+    assert.equal(tarde.estado, 409, 'después de la temporada no se registran jugadores');
+    assert.match(tarde.error, /terminó el 12 de enero de 2027/);
     assert.equal((await panel('POST', 'datos/borrar', { confirm: 'BORRAR TODO' })).jugadores, 1);
     assert.deepEqual(lineas(), [{ ...base, fecha: '2027-01-20T20:00:00.000Z', tipo: 'temporada' }]);
     assert.equal((await panel('POST', 'datos/borrar', { confirm: 'BORRAR TODO' })).jugadores, 0);

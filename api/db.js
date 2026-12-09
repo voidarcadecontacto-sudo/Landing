@@ -26,6 +26,8 @@ import {
   claveIniciales,
   estadoHistoria,
   estadoTarjeta,
+  evaluarAnulacionPremios,
+  historiaSinDueno,
   inicioDiaBogotaUtc,
   inicioVigencia,
   MAX_SELLOS_HORAS,
@@ -72,12 +74,21 @@ async function contador(db, nombre) {
   return { n, op: { poner: { ...K.contador(nombre), n, ver: (c?.ver ?? 0) + 1 }, si: c ? { ver: c.ver } : 'nuevo' } };
 }
 
-/** Escribe; si falló una guarda de unicidad es un dato repetido (409), si no, un cruce (se repite). */
-async function escribirConUnicos(db, ops, guardas, que) {
+/**
+ * Escribe; si falló una guarda de unicidad es un dato repetido (409), si no, un cruce (se repite).
+ * Si la guarda que falló ya es del mismo jugador (`propio`), otra caja hizo el mismo cambio a la vez:
+ * también es un cruce, y al repetir con los datos nuevos ya no hay nada que cambiar. Lo mismo si la
+ * guarda ya no existe (alguien la soltó entre tanto).
+ */
+async function escribirConUnicos(db, ops, guardas, que, propio = null) {
   try {
     await db.mesa.escribir(ops);
   } catch (err) {
-    if (err instanceof Conflicto && err.fallos.some((i) => guardas.includes(i))) throw errorUnico(que);
+    if (!(err instanceof Conflicto)) throw err;
+    const fallidas = err.fallos.filter((i) => guardas.includes(i));
+    if (!fallidas.length) throw err;
+    const duenos = await db.mesa.leerVarios(fallidas.map((i) => ({ pk: ops[i].poner.pk, sk: ops[i].poner.sk })));
+    if (duenos.some((g) => g.id !== propio)) throw errorUnico(que);
     throw err;
   }
 }
@@ -372,7 +383,7 @@ export async function actualizarJugador(db, id, { name, phone, ig }) {
       if (ig) guardas.push(agregar(ops, { poner: { ...guardaIg(ig), id }, si: 'nuevo' }));
     }
     if (ig) ops.push(...(await opsVincularHistorias(db, ig, id)));
-    await escribirConUnicos(db, ops, guardas, 'players');
+    await escribirConUnicos(db, ops, guardas, 'players', id);
   });
 }
 
@@ -419,15 +430,32 @@ export async function borrarDatos(db, id, { staffId, ahoraIso }) {
     if (p.phone) ops.push({ borrar: guardaTel(p.phone) });
     if (p.ig) ops.push({ borrar: guardaIg(p.ig) });
     for (const s of c.stamps) if (s.void_reason != null) ops.push({ poner: { ...s, void_reason: 'Texto borrado' } });
-    // Una guarda puede salir en dos historias: una sola op por elemento.
-    const resto = sinRepetir(suyas.flatMap((h) => opsBorrarHistoria(h, false)));
-    // El jugador va primero y con condición: si la escritura no cabe en una, lo demás se repite igual.
+    // Una guarda puede salir en dos historias: una sola op por elemento. Si todo cabe en una
+    // escritura, cada historia va con su `ver`: si otra caja marcó su hora gratis como usada
+    // mientras tanto, se repite con los datos nuevos y no se pierde la marca.
+    const resto = sinRepetir(suyas.flatMap((h) => opsBorrarHistoria(h)));
     if (ops.length + resto.length <= 100) await db.mesa.escribir([...ops, ...resto]);
     else {
+      // No cabe en una: el jugador va primero y con condición. Sus historias van en tandas sin
+      // condición: marcar usada una hora suya también sube su `ver` (marcarHistoriaUsada), así que
+      // ya no puede pasar. Las sueltas con su @ no tocan a ningún jugador: van una por una con su
+      // `ver`, releídas si otra caja las cambió, para no pisar una marca de "usada".
+      const propias = suyas.filter((h) => h.player_id === id);
+      const sueltas = suyas.filter((h) => h.player_id !== id);
       await db.mesa.escribir(ops);
-      await escribirEnTandas(db.mesa, resto);
+      await escribirEnTandas(db.mesa, sinRepetir(propias.flatMap((h) => opsBorrarHistoria(h, false))));
+      for (const h of sueltas) await borrarHistoriaReleida(db, h.pk, h.sk);
     }
     return { jugadores: 1, historias: suyas.length };
+  });
+}
+
+/** Borra la cuenta de una historia con su `ver`. Si otra caja la cambió, la relee y repite. */
+async function borrarHistoriaReleida(db, pk, sk) {
+  await conReintentos(async () => {
+    const h = await db.mesa.leer(pk, sk);
+    if (!h || h.station === HISTORIA_BORRADA.station) return;
+    await db.mesa.escribir(opsBorrarHistoria(h));
   });
 }
 
@@ -559,12 +587,21 @@ export async function selloPorId(db, id) {
   return db.mesa.leer(K.partida(pid), K.sello(pid, id % ID_SELLO).sk);
 }
 
+/**
+ * Anula un sello. Vuelve a exigir, sobre lo último guardado y con el `ver` del jugador, que no deje
+ * sin respaldo un premio ya canjeado en su tarjeta (un canje a la vez no se cuela).
+ */
 export async function anularSello(db, { id, reason, staffId, ahoraIso }) {
   const pid = Math.floor(id / ID_SELLO);
   await conReintentos(async () => {
     const c = await cargarJugador(db, pid);
     const s = c?.stamps.find((x) => x.id === id);
     if (!s || s.voided_at) return;
+    const premios = evaluarAnulacionPremios({
+      validos: c.stamps.filter((x) => x.card_id === s.card_id && !x.voided_at).length,
+      tiers: c.reds.filter((r) => r.card_id === s.card_id).map((r) => r.tier),
+    });
+    if (!premios.ok) throw new HttpError(premios.status, premios.error);
     const anulado = { ...s, voided_at: ahoraIso, void_reason: reason, voided_by: staffId };
     await db.mesa.escribir([
       opJugador(c.p, { visitas: resumenVisitas(c.stamps.map((x) => (x.id === id ? anulado : x))) }),
@@ -714,11 +751,23 @@ export async function historiasEntre(db, desde, hasta) {
   return conNombres(db, filas);
 }
 
+/**
+ * Marca usada la hora gratis. Devuelve true si la marcó; false si ya estaba usada o ya no tiene
+ * dueño (se borraron sus datos). Si es de un jugador, también sube su `ver`: borrar sus datos al
+ * mismo tiempo no puede dejar la marca a medias. Uno de los dos se repite con los datos nuevos.
+ */
 export async function marcarHistoriaUsada(db, { id, staffId, ahoraIso }) {
-  await conReintentos(async () => {
+  return conReintentos(async () => {
     const h = await db.mesa.leer('HISTORIAS', pad(id, 8));
-    if (!h || h.used_at) return;
-    await db.mesa.escribir([{ poner: { ...h, used_at: ahoraIso, used_by: staffId, ver: h.ver + 1 }, si: { ver: h.ver } }]);
+    if (!h || h.used_at || historiaSinDueno(h)) return false;
+    const ops = [{ poner: { ...h, used_at: ahoraIso, used_by: staffId, ver: h.ver + 1 }, si: { ver: h.ver } }];
+    if (h.player_id != null) {
+      const p = await db.mesa.leer('JUGADORES', pad(h.player_id, 8));
+      if (!p || p.deleted_at) return false;
+      ops.push(opJugador(p));
+    }
+    await db.mesa.escribir(ops);
+    return true;
   });
 }
 
