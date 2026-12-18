@@ -3,7 +3,8 @@
 // solo se escribe una línea en el registro. Cómo ver los conteos: README.md, "Cuántos clics".
 // Lo usan lambda.mjs (AWS) y local.mjs.
 
-export const TIPOS = ['whatsapp', 'reserva', 'llamar', 'llegar', 'pase'];
+// La misma lista que web/scripts/landing.js (contacto, Pase y redes).
+export const TIPOS = ['whatsapp', 'llamar', 'llegar', 'reserva', 'resena', 'pase', 'instagram', 'tiktok', 'facebook'];
 
 const salida = (status, error) =>
   new Response(error ? JSON.stringify({ error }) : null, {

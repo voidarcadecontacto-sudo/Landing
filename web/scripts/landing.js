@@ -155,23 +155,47 @@
 
   /* ---------- 5. Conteo de clics ----------
      Nuestro conteo lleva solo el tipo de botón, sin cookies ni datos de la persona. Lo recibe
-     infra/lambda.mjs. Si Google Analytics está activo, también le llega (evento clic_contacto con
-     "tipo"), con su cookie, como dice /privacidad/.
-     Si falla, no pasa nada. scripts/reservas.js avisa con "void:evento". */
+     infra/evento.mjs (misma lista de tipos). Si Google Analytics está activo, también le llega,
+     con su cookie, como dice /privacidad/:
+       clic_contacto {tipo}  contacto real: whatsapp, llamar, llegar, reserva, resena
+       clic_pase             un enlace a /pase/ desde otra página
+       clic_red {tipo}       instagram, tiktok, facebook
+     Un enlace con data-clic="tipo" manda ese tipo (el botón "Califícanos" usa el mismo enlace de
+     Maps que "Cómo llegar"). Si falla, no pasa nada. scripts/reservas.js avisa con "void:evento". */
+  var CONTACTO = ['whatsapp', 'llamar', 'llegar', 'reserva', 'resena'];
+  var REDES = { 'instagram.com': 'instagram', 'tiktok.com': 'tiktok', 'facebook.com': 'facebook' };
+  /** El evento de Google para cada tipo; null = no se cuenta. */
+  var eventoDe = function (tipo) {
+    if (CONTACTO.indexOf(tipo) >= 0) return 'clic_contacto';
+    if (tipo === 'pase') return 'clic_pase';
+    for (var d in REDES) if (REDES[d] === tipo) return 'clic_red';
+    return null;
+  };
   var contar = function (tipo) {
-    if (window.voidAnalitica) window.voidAnalitica.medir('clic_contacto', { tipo: tipo });
+    var evento = eventoDe(tipo);
+    if (!evento) return;
+    if (window.voidAnalitica) window.voidAnalitica.medir(evento, evento === 'clic_pase' ? {} : { tipo: tipo });
     try {
       navigator.sendBeacon('/api/evento', new Blob([JSON.stringify({ tipo: tipo })], { type: 'application/json' }));
     } catch (e) { /* navegador sin sendBeacon */ }
   };
+  /** El tipo de un enlace, o null si no se cuenta. */
+  var tipoDe = function (a) {
+    var marca = a.getAttribute('data-clic');
+    if (marca) return marca;
+    if (a.protocol === 'tel:') return 'llamar';
+    if (a.hostname === 'wa.me') return 'whatsapp';
+    if (a.hostname === 'maps.app.goo.gl') return 'llegar';
+    var red = REDES[a.hostname.replace(/^www\./, '')];
+    if (red) return red;
+    if (a.host === location.host && a.pathname === '/pase/' && location.pathname !== '/pase/') return 'pase';
+    return null;
+  };
   document.addEventListener('void:evento', function (e) { contar(e.detail); });
   document.addEventListener('click', function (e) {
     var a = e.target.closest('a[href]');
-    if (!a) return;
-    if (a.protocol === 'tel:') contar('llamar');
-    else if (a.hostname === 'wa.me') contar('whatsapp');
-    else if (a.hostname === 'maps.app.goo.gl') contar('llegar');
-    else if (a.host === location.host && a.pathname === '/pase/' && location.pathname !== '/pase/') contar('pase');
+    var tipo = a && tipoDe(a);
+    if (tipo) contar(tipo);
   });
 
   /* ---------- 6. Clips de video ----------

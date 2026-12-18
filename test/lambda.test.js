@@ -107,7 +107,7 @@ describe('infra/lambda.mjs', () => {
 
   test('/api/evento cuenta los tipos de la lista con una línea JSON y sin abrir la base', async (t) => {
     const registro = t.mock.method(console, 'log', () => {});
-    const tipos = ['whatsapp', 'reserva', 'llamar', 'llegar', 'pase'];
+    const tipos = ['whatsapp', 'llamar', 'llegar', 'reserva', 'resena', 'pase', 'instagram', 'tiktok', 'facebook'];
     for (const tipo of tipos) {
       const r = await pedir('POST', '/api/evento', { body: { tipo } });
       assert.equal(r.statusCode, 204);

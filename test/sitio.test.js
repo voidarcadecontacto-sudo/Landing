@@ -225,6 +225,23 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
     }
   });
 
+  test('conteo de clics: toda página pública con enlaces que se cuentan carga landing.js', () => {
+    // Lo que landing.js cuenta: teléfono, WhatsApp, Maps, redes y el Pase desde otra página.
+    const cuenta = (href, ruta) => /^tel:/.test(href) || /^https:\/\/(wa\.me|maps\.app\.goo\.gl|(www\.)?(instagram|tiktok|facebook)\.com)\//.test(href)
+      || (href === '/pase/' && ruta !== '/pase/');
+    porPagina(paginas.filter((p) => !p.ruta.startsWith('/staff/')), (p) => {
+      const medibles = p.de('a').filter((a) => cuenta(a.href ?? '', p.ruta));
+      if (!medibles.length) return [];
+      const carga = [...jsDe(p)].some((f) => leer(f).includes('/api/evento'));
+      return carga ? [] : [`tiene ${medibles.length} enlace(s) que se cuentan (${medibles[0].href}) y no carga scripts/landing.js`];
+    });
+    // "Califícanos" usa el mismo enlace de Maps que "Cómo llegar": lo distingue su marca.
+    const portada = paginas.find((p) => p.ruta === '/');
+    const resena = portada.de('a').filter((a) => a['data-clic'] === 'resena');
+    assert.equal(resena.length, 1, 'la portada debe tener un enlace con data-clic="resena" (Califícanos)');
+    assert.match(resena[0].href, /^https:\/\/maps\.app\.goo\.gl\//);
+  });
+
   test('nada en línea: la CSP lo bloquearía', () => {
     porPagina(paginas, (p) => {
       const f = [];
@@ -432,13 +449,14 @@ describe('CSP', () => {
 
 // No depende de la construcción: corre web/scripts/analitica.js con un navegador de mentira y
 // mira lo que le llega a Google (window.dataLayer).
-describe('analitica.js: a Google nunca le llega el código del Pase', () => {
+describe('analitica.js: una sola vista por carga y a Google nunca le llega el código del Pase', () => {
   const codigo = readFileSync(join(import.meta.dirname, '..', 'web', 'scripts', 'analitica.js'), 'utf8');
 
   /** Corre analitica.js en `href`, llegando desde `referrer`. Devuelve lo que se mandó a Google. */
-  function correr(href, referrer = '', readyState = 'interactive') {
+  function correr(href, referrer = '', { readyState = 'interactive', guardado = {} } = {}) {
     const u = new URL(href);
     const sesion = new Map();
+    const local = new Map(Object.entries(guardado));
     const agregados = [];
     const alCargar = [];
     const contexto = {
@@ -454,6 +472,7 @@ describe('analitica.js: a Google nunca le llega el código del Pase', () => {
         head: { appendChild: (e) => agregados.push(e.src) },
       },
       sessionStorage: { getItem: (k) => sesion.get(k) ?? null, setItem: (k, v) => sesion.set(k, v), removeItem: (k) => sesion.delete(k) },
+      localStorage: { getItem: (k) => local.get(k) ?? null, setItem: (k, v) => local.set(k, v), removeItem: (k) => local.delete(k) },
       URL,
       URLSearchParams,
       Date,
@@ -461,66 +480,209 @@ describe('analitica.js: a Google nunca le llega el código del Pase', () => {
     contexto.window = contexto;
     runInNewContext(codigo, contexto);
     // gtag() guarda el objeto arguments: se pasa a arreglo para comparar.
-    return { capa: (contexto.dataLayer ?? []).map((a) => Array.from(a)), agregados, alCargar, voidAnalitica: contexto.voidAnalitica, contexto };
+    const capa = (contexto.dataLayer ?? []).map((a) => Array.from(a));
+    return { capa, agregados, alCargar, local, voidAnalitica: contexto.voidAnalitica, contexto, u, referrer };
   }
 
-  test('en voidarcadecy.com: vista de página a mano, sin ?q= ni ancla en la dirección ni en el origen', () => {
-    const { capa, agregados } = correr(
-      'https://voidarcadecy.com/pase/?q=V-0001&utm_source=instagram#resultado',
-      'https://voidarcadecy.com/pase/?q=V-0002&utm_source=tiktok',
-    );
-    assert.equal(agregados.length, 1, 'carga gtag.js una vez');
-    assert.match(agregados[0], /^https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=G-PRUEBA1$/);
+  /**
+   * Lo que gtag.js manda a Google (peticiones g/collect) con esa capa de datos. Dos comportamientos:
+   * - "medido": el de esta propiedad en dic. 2026. La vista sale sola al procesar gtag('js'), con lo
+   *   puesto con set ANTES del js o, si no, con la dirección y el origen reales; gtag('config')
+   *   se ignora entero (también send_page_view: false).
+   * - "clásico": el documentado. config manda la vista salvo send_page_view: false.
+   * En los dos, gtag('event') lleva lo puesto con set más sus parámetros.
+   */
+  function enviados({ contexto, u, referrer }, modo) {
+    const capa = (contexto.dataLayer ?? []).map((a) => Array.from(a));
+    const hits = [];
+    let globales = {};
+    for (const [que, a, b] of capa) {
+      if (que === 'set') globales = { ...globales, ...a };
+      if (que === 'js' && modo === 'medido') {
+        hits.push({ en: 'page_view', page_location: u.href, page_referrer: referrer, ...globales });
+      }
+      if (que === 'config' && modo === 'clasico' && b?.send_page_view !== false) {
+        hits.push({ en: 'page_view', page_location: u.href, page_referrer: referrer, ...globales, ...b });
+      }
+      if (que === 'event') hits.push({ ...globales, ...b, en: a });
+    }
+    return hits;
+  }
+  const vistas = (r, modo) => enviados(r, modo).filter((h) => h.en === 'page_view');
 
-    const config = capa.findIndex(([que]) => que === 'config');
-    assert.ok(config >= 0, 'falta gtag("config")');
-    assert.equal(capa[config][1], 'G-PRUEBA1');
-    assert.equal(capa[config][2].send_page_view, false, 'la vista automática lee la dirección real: debe ir apagada');
-    assert.equal(capa[config][2].allow_google_signals, false);
-    assert.equal(capa[config][2].allow_ad_personalization_signals, false);
+  for (const modo of ['medido', 'clasico']) {
+    test(`exactamente una vista de página por carga, limpia (gtag.js ${modo})`, () => {
+      const r = correr(
+        'https://voidarcadecy.com/pase/?q=V-0001&utm_source=instagram&fbclid=abc&interno=1#resultado',
+        'https://voidarcadecy.com/pase/?q=V-0002&utm_source=tiktok#x',
+      );
+      const v = vistas(r, modo);
+      assert.equal(v.length, 1, `salen ${v.length} vistas de página por carga; debe salir una`);
+      assert.equal(v[0].page_location, 'https://voidarcadecy.com/pase/?utm_source=instagram', 'solo quedan las campañas');
+      assert.equal(v[0].page_referrer, 'https://voidarcadecy.com/pase/', 'el origen va sin consulta ni ancla');
+      assert.equal(v[0].page_title, 'Pase VOID | Void Arcade');
+      assert.equal(v[0].allow_google_signals, false);
+      assert.equal(v[0].allow_ad_personalization_signals, false);
+      assert.doesNotMatch(JSON.stringify(enviados(r, modo)), /V-000|q=|interno|fbclid|#/, 'nada de la consulta sale hacia Google');
+    });
+  }
 
-    const vistas = capa.filter(([que, evento]) => que === 'event' && evento === 'page_view');
-    assert.equal(vistas.length, 1, 'una sola vista de página');
-    assert.ok(capa.indexOf(vistas[0]) > config, 'la vista va después de config');
-    assert.equal(vistas[0][2].page_location, 'https://voidarcadecy.com/pase/?utm_source=instagram', 'solo quedan las campañas');
-    assert.equal(vistas[0][2].page_referrer, 'https://voidarcadecy.com/pase/', 'el origen va sin consulta');
-    assert.equal(vistas[0][2].page_title, 'Pase VOID | Void Arcade');
-
-    const set = capa.find(([que]) => que === 'set');
-    assert.deepEqual(set[1], vistas[0][2], 'los demás eventos usan la misma dirección limpia');
-
-    const todo = JSON.stringify(capa);
-    assert.doesNotMatch(todo, /V-000|q=|#resultado/, 'el código no sale hacia Google');
+  test('lo que vale para la vista va en un set antes de gtag("js") y no hay vista a mano', () => {
+    const { capa } = correr('https://voidarcadecy.com/');
+    const js = capa.findIndex(([que]) => que === 'js');
+    const set = capa.findIndex(([que]) => que === 'set');
+    assert.ok(set >= 0 && set < js, 'gtag.js manda la vista al procesar "js": solo lee lo puesto antes');
+    assert.equal(capa.filter(([que, evento]) => que === 'event' && evento === 'page_view').length, 0, 'una vista a mano sale repetida');
+    const config = capa.find(([que]) => que === 'config');
+    assert.equal(config[1], 'G-PRUEBA1');
+    assert.notEqual(config[2].send_page_view, false, 'si Google vuelve a respetar config, la vista debe salir de ahí');
+    assert.deepEqual(config[2], capa[set][1], 'config lleva lo mismo que el set');
   });
 
-  // gtag.js manda su propia vista al cargar con la dirección real, sin hacer caso a send_page_view
-  // (medido en las peticiones collect). Debe cargar cuando pase.js ya borró el ?q= de la barra.
+  test('los demás eventos usan la misma dirección limpia', () => {
+    const r = correr('https://voidarcadecy.com/?q=V-0001&gclid=g1');
+    r.voidAnalitica.medir('clic_contacto', { tipo: 'whatsapp' });
+    const [clic] = enviados(r, 'medido').filter((h) => h.en === 'clic_contacto');
+    assert.equal(clic.page_location, 'https://voidarcadecy.com/?gclid=g1');
+    assert.equal(clic.tipo, 'whatsapp');
+  });
+
+  // gtag.js cuenta como otra vista un cambio de dirección hecho después de cargar: debe llegar
+  // cuando pase.js ya borró el ?q= de la barra.
   test('gtag.js se carga después de DOMContentLoaded, cuando ya corrieron los scripts de la página', () => {
-    const { agregados, alCargar } = correr('https://voidarcadecy.com/pase/?q=V-0001', '', 'loading');
+    const { agregados, alCargar } = correr('https://voidarcadecy.com/pase/?q=V-0001', '', { readyState: 'loading' });
     assert.equal(agregados.length, 0, 'mientras la página carga no se pide gtag.js');
     assert.equal(alCargar.length, 1);
     alCargar[0]();
     assert.equal(agregados.length, 1, 'se pide al terminar de cargar');
+    assert.match(agregados[0], /^https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=G-PRUEBA1$/);
   });
 
   test('en otro dominio no carga nada', () => {
-    const { capa, agregados, voidAnalitica, contexto } = correr('https://prueba.example.com/pase/?q=V-0001');
+    const { capa, agregados, voidAnalitica, contexto, local } = correr('https://prueba.example.com/pase/?q=V-0001&interno=1');
     assert.deepEqual([capa, agregados], [[], []]);
     voidAnalitica.medir('consulta_pase', { resultado: 'ok' });
     assert.equal(contexto.dataLayer, undefined, 'medir() sin Google no manda nada');
     assert.equal(typeof voidAnalitica.medirStaff, 'undefined', 'el panel ya no mide nada');
+    assert.equal(local.size, 0);
   });
 
-  test('con ?ga_debug=1 carga en cualquier dominio, en modo depuración y también limpio', () => {
-    const { capa, agregados } = correr('http://localhost:4321/pase/?ga_debug=1&q=V-0001', 'http://localhost:4321/?q=V-0003');
-    assert.equal(agregados.length, 1);
-    const config = capa.find(([que]) => que === 'config');
-    assert.equal(config[2].send_page_view, false);
-    assert.equal(config[2].debug_mode, true);
-    const vista = capa.find(([que, evento]) => que === 'event' && evento === 'page_view');
-    assert.equal(vista[2].debug_mode, true);
-    assert.equal(vista[2].page_location, 'http://localhost:4321/pase/');
-    assert.equal(vista[2].page_referrer, 'http://localhost:4321/');
-    assert.doesNotMatch(JSON.stringify(capa), /V-000/);
+  test('con ?ga_debug=1 carga en cualquier dominio, en modo depuración, limpio y como interno', () => {
+    const r = correr('http://localhost:4321/pase/?ga_debug=1&q=V-0001', 'http://localhost:4321/?q=V-0003');
+    assert.equal(r.agregados.length, 1);
+    const [v] = vistas(r, 'medido');
+    assert.equal(v.debug_mode, true);
+    assert.equal(v.traffic_type, 'internal', 'una prueba fuera del dominio nunca es un cliente');
+    assert.equal(v.page_location, 'http://localhost:4321/pase/');
+    assert.equal(v.page_referrer, 'http://localhost:4321/');
+    assert.doesNotMatch(JSON.stringify(r.capa), /V-000/);
+  });
+
+  describe('aparatos del equipo (traffic_type internal)', () => {
+    const interno = (r) => vistas(r, 'medido')[0].traffic_type;
+
+    test('un cliente no va marcado', () => {
+      assert.equal(interno(correr('https://voidarcadecy.com/')), undefined);
+      assert.equal(interno(correr('https://voidarcadecy.com/?ga_debug=1')), undefined, 'ga_debug en el dominio no marca');
+    });
+
+    test('?interno=1 marca el aparato para siempre y ?interno=0 lo desmarca', () => {
+      const r = correr('https://voidarcadecy.com/?interno=1');
+      assert.equal(interno(r), 'internal');
+      assert.equal(r.local.get('void-interno'), '1', 'queda guardado en el aparato');
+      const guardado = Object.fromEntries(r.local);
+      assert.equal(interno(correr('https://voidarcadecy.com/menu/', '', { guardado })), 'internal', 'la siguiente visita sigue marcada');
+      const quita = correr('https://voidarcadecy.com/?interno=0', '', { guardado });
+      assert.equal(interno(quita), undefined);
+      assert.equal(quita.local.has('void-interno'), false);
+    });
+
+    test('el panel marca el aparato con la misma clave que lee analitica.js', () => {
+      const staff = readFileSync(join(import.meta.dirname, '..', 'web', 'scripts', 'staff.js'), 'utf8');
+      const clave = /const INTERNO = '([^']+)'/.exec(staff)?.[1];
+      assert.ok(clave, 'staff.js: falta la constante INTERNO');
+      assert.match(staff, /async function signedIn\([^)]*\) \{[^}]*writeLocal\(INTERNO, '1'\)/, 'staff.js: al entrar debe marcar el aparato');
+      assert.equal(interno(correr('https://voidarcadecy.com/', '', { guardado: { [clave]: '1' } })), 'internal');
+    });
+  });
+});
+
+// No depende de la construcción: corre web/scripts/landing.js con una página de mentira, toca
+// enlaces y mira qué le llega a Google (medir) y a nuestro conteo (/api/evento).
+describe('landing.js: clics de contacto, del Pase y de redes', () => {
+  const codigo = readFileSync(join(import.meta.dirname, '..', 'web', 'scripts', 'landing.js'), 'utf8');
+
+  function abrir(pagina = 'https://voidarcadecy.com/') {
+    const oyentes = {};
+    const medidos = [];
+    const contados = [];
+    const lugar = new URL(pagina);
+    const contexto = {
+      location: { host: lugar.host, pathname: lugar.pathname },
+      document: {
+        getElementById: () => null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener: (tipo, fn) => { (oyentes[tipo] ??= []).push(fn); },
+      },
+      navigator: { sendBeacon: (ruta, blob) => contados.push([ruta, JSON.parse(blob.partes.join('')), blob.type]) },
+      Blob: class { constructor(partes, o) { this.partes = partes; this.type = o.type; } },
+      matchMedia: () => ({ matches: false }),
+      voidAnalitica: { medir: (evento, datos) => medidos.push([evento, JSON.parse(JSON.stringify(datos ?? {}))]) },
+      JSON,
+    };
+    contexto.window = contexto;
+    runInNewContext(codigo, contexto);
+    /** Toca un enlace a `href`, con atributos opcionales (data-clic). */
+    const tocar = (href, attrs = {}) => {
+      const u = new URL(href, lugar);
+      const a = { protocol: u.protocol, hostname: u.hostname, host: u.host, pathname: u.pathname, getAttribute: (k) => attrs[k] ?? null };
+      a.closest = (s) => (s === 'a[href]' ? a : null);
+      for (const fn of oyentes.click) fn({ target: a });
+    };
+    const avisar = (tipo) => { for (const fn of oyentes['void:evento']) fn({ detail: tipo }); };
+    return { tocar, avisar, medidos, contados };
+  }
+
+  test('cada enlace manda su evento y el mismo tipo al conteo propio', () => {
+    const p = abrir();
+    const casos = [
+      ['https://wa.me/573001234567', {}, 'clic_contacto', { tipo: 'whatsapp' }, 'whatsapp'],
+      ['tel:+573001234567', {}, 'clic_contacto', { tipo: 'llamar' }, 'llamar'],
+      ['https://maps.app.goo.gl/abc', {}, 'clic_contacto', { tipo: 'llegar' }, 'llegar'],
+      ['https://maps.app.goo.gl/abc', { 'data-clic': 'resena' }, 'clic_contacto', { tipo: 'resena' }, 'resena'],
+      ['/pase/', {}, 'clic_pase', {}, 'pase'],
+      ['https://www.instagram.com/voidarcadecy/', {}, 'clic_red', { tipo: 'instagram' }, 'instagram'],
+      ['https://www.tiktok.com/@voidarcadecy', {}, 'clic_red', { tipo: 'tiktok' }, 'tiktok'],
+      ['https://www.facebook.com/profile.php?id=1', {}, 'clic_red', { tipo: 'facebook' }, 'facebook'],
+    ];
+    for (const [href, attrs] of casos) p.tocar(href, attrs);
+    assert.deepEqual(p.medidos, casos.map(([, , evento, datos]) => [evento, datos]));
+    assert.deepEqual(p.contados, casos.map(([, , , , tipo]) => ['/api/evento', { tipo }, 'application/json']));
+  });
+
+  test('la reserva (aviso de reservas.js) es contacto', () => {
+    const p = abrir();
+    p.avisar('reserva');
+    assert.deepEqual(p.medidos, [['clic_contacto', { tipo: 'reserva' }]]);
+    assert.deepEqual(p.contados, [['/api/evento', { tipo: 'reserva' }, 'application/json']]);
+  });
+
+  test('lo demás no se cuenta', () => {
+    const p = abrir('https://voidarcadecy.com/pase/');
+    p.tocar('/pase/');                          // ya está en /pase/
+    p.tocar('/menu/');
+    p.tocar('/#tarifas');
+    p.tocar('https://otro.example.com/pase/');
+    p.tocar('https://maps.app.goo.gl/abc', { 'data-clic': 'inventado' });
+    p.avisar('otro');
+    assert.deepEqual([p.medidos, p.contados], [[], []]);
+  });
+
+  test('todo tipo que manda la página lo acepta /api/evento, y nada más', async () => {
+    const { TIPOS } = await import('../infra/evento.mjs');
+    const p = abrir();
+    for (const tipo of [...TIPOS, 'otro']) p.avisar(tipo);
+    assert.deepEqual(p.contados.map(([, c]) => c.tipo), TIPOS, 'landing.js y infra/evento.mjs deben tener la misma lista');
   });
 });

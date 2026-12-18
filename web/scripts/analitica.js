@@ -7,12 +7,12 @@
       y la página está en voidarcadecy.com. Para probar en otro lado:
       ?ga_debug=1 (queda activo en esa pestaña; ?ga_debug=0 lo quita) y los
       eventos salen en GA4 → Administrar → DebugView.
-   2. La vista de página se manda a mano, con la dirección y el origen limpios:
+   2. Aparatos del equipo: su tráfico va marcado como interno (traffic_type).
+   3. Una sola vista de página por carga, con la dirección y el origen limpios:
       sin ancla ni consulta (la dirección conserva solo las campañas; el origen,
-      nada), así nunca sale el ?q= del Pase.
-      La automática de gtag va apagada porque lee la dirección real.
-   3. Secciones vistas de la portada (ver_seccion), una vez por visita.
-   4. window.voidAnalitica.medir() para landing.js y pase.js. Es global, no un
+      nada), así nunca sale el ?q= del Pase. La vista la manda gtag.js solo.
+   4. Secciones vistas de la portada (ver_seccion), una vez por visita.
+   5. window.voidAnalitica.medir() para landing.js y pase.js. Es global, no un
       import: esos archivos también corren como script clásico
       (test/reglas.test.js) y siguen andando si este no carga.
    Nunca se manda un dato de la persona: ni nombre, ni teléfono, ni Instagram,
@@ -21,6 +21,8 @@
 
 const DOMINIOS = ['voidarcadecy.com', 'www.voidarcadecy.com'];
 const CLAVE_PRUEBA = 'void-ga-debug';
+// Bandera del aparato del equipo. La misma clave la escribe web/scripts/staff.js al entrar al panel.
+const CLAVE_INTERNO = 'void-interno';
 // Lo único que se conserva de la consulta: de dónde viene la visita (campañas).
 const CAMPANA = /^(utm_(source|medium|campaign|content|term|id)|gclid)$/;
 
@@ -38,8 +40,31 @@ function modoPrueba() {
   }
 }
 
+const enDominio = DOMINIOS.includes(location.hostname);
 const prueba = /^G-[A-Z0-9]+$/.test(id) && modoPrueba();
-const activa = prueba || (/^G-[A-Z0-9]+$/.test(id) && DOMINIOS.includes(location.hostname));
+const activa = prueba || (/^G-[A-Z0-9]+$/.test(id) && enDominio);
+
+/* ---------- 2. Aparatos del equipo ----------
+   Lo que se mide desde la caja, el celular del dueño o una prueba no es un cliente: va marcado
+   como tráfico interno y el filtro de GA4 lo saca de los informes. El aparato queda marcado
+   (localStorage, para siempre en ese navegador) si:
+   - entra una vez con ?interno=1 (?interno=0 lo desmarca),
+   - alguien entra al panel /staff/ desde él (lo marca staff.js: es el mismo dominio),
+   - usa ?ga_debug=1 fuera de voidarcadecy.com (una prueba nunca es un cliente).
+   ?interno no llega a Google: la dirección limpia solo conserva las campañas. */
+function aparatoInterno() {
+  let pide = null;
+  try { pide = new URLSearchParams(location.search).get('interno'); } catch { /* navegador viejo */ }
+  const siempre = prueba && !enDominio;
+  try {
+    if (pide === '1' || siempre) localStorage.setItem(CLAVE_INTERNO, '1');
+    else if (pide === '0') localStorage.removeItem(CLAVE_INTERNO);
+    return localStorage.getItem(CLAVE_INTERNO) === '1';
+  } catch {
+    return pide === '1' || siempre;   // modo privado: vale solo para esta página
+  }
+}
+const interno = activa && aparatoInterno();
 
 /** La dirección sin consulta ni ancla. Con conCampana, de la consulta quedan solo las campañas. */
 function limpia(direccion, conCampana) {
@@ -60,29 +85,35 @@ function gtag() {
   window.dataLayer.push(arguments);   // eslint-disable-line prefer-rest-params
 }
 
+/* ---------- 3. Vista de página ----------
+   Por qué el set va antes del js (medido en las peticiones g/collect de esta propiedad, dic. 2026):
+   gtag.js manda la vista de página él solo, apenas procesa gtag('js'), aunque config diga
+   send_page_view: false, y no le hace caso a los parámetros de gtag('config') (la trata como
+   repetida). Lo único que sí lee para esa vista es lo que ya está puesto con gtag('set') ANTES
+   de gtag('js'). Por eso:
+   - Todo (dirección, origen, interno, sin señales de Google) va en un set antes del js.
+   - No se manda una vista a mano: salían dos por carga (la automática y la nuestra).
+   - config lleva lo mismo y no apaga la vista: si Google vuelve a respetar config, la vista
+     sale de ahí, igual de limpia, y sigue siendo una sola.
+   test/sitio.test.js simula los dos comportamientos y exige exactamente una vista limpia. */
 if (activa) {
   window.dataLayer = window.dataLayer || [];
-  gtag('js', new Date());
-  // "set" vale para todos los eventos de la visita: aunque después la página cambie su dirección,
-  // a Google le llega la de este momento, limpia.
-  const pagina = {
+  const ajustes = {
     page_location: limpia(location.href, true),
     page_referrer: limpia(document.referrer, false),
     page_title: document.title,
-  };
-  gtag('set', pagina);
-  // La vista automática de "config" usaría la dirección real (con ?q=): va apagada y se manda a mano.
-  gtag('config', id, {
-    send_page_view: false,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
+    ...(interno && { traffic_type: 'internal' }),
     ...(prueba && { debug_mode: true }),
-  });
-  gtag('event', 'page_view', prueba ? { ...pagina, debug_mode: true } : pagina);
-  // gtag.js manda además su propia vista al cargar, con la dirección real de ese momento: no le hace
-  // caso a send_page_view ni a los valores limpios (comprobado en las peticiones collect). Por eso se
-  // carga después de DOMContentLoaded, cuando ya corrieron los scripts de la página y pase.js borró
-  // el ?q= de la barra.
+  };
+  // "set" vale para todos los eventos de la visita: aunque después la página cambie su dirección,
+  // a Google le llega la de este momento, limpia.
+  gtag('set', ajustes);
+  gtag('js', new Date());
+  gtag('config', id, ajustes);
+  // gtag.js se pide después de DOMContentLoaded, cuando ya corrieron los scripts de la página y
+  // pase.js borró el ?q= de la barra: así sus cambios de dirección no cuentan como otra vista.
   const cargar = () => {
     const s = document.createElement('script');
     s.async = true;
@@ -98,7 +129,7 @@ function medir(evento, datos = {}) {
   if (activa) gtag('event', evento, prueba ? { ...datos, debug_mode: true } : datos);
 }
 
-/* ---------- 3. Secciones vistas de la portada ----------
+/* ---------- 4. Secciones vistas de la portada ----------
    Cuenta una sección cuando se ve la mitad de ella o cuando ocupa media pantalla (las largas,
    como el menú, nunca se ven a la mitad en un celular). */
 if (activa && location.pathname === '/' && 'IntersectionObserver' in window) {

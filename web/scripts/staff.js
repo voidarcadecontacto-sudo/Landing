@@ -5,8 +5,8 @@
      - Las reglas del Pase las aplica el servidor. Aquí solo se ayuda a no
        equivocarse (botones deshabilitados con su motivo) y se muestra el
        mensaje de error del servidor tal cual.
-     - Nada sensible en localStorage (solo las iniciales usadas en este aparato):
-       la sesión vive en la cookie HttpOnly.
+     - Nada sensible en localStorage (solo las iniciales usadas en este aparato
+       y la marca de aparato del equipo): la sesión vive en la cookie HttpOnly.
      - Si la API responde 401, el panel se bloquea y vuelve al ingreso.
    ========================================================================== */
 (() => {
@@ -261,6 +261,10 @@
   // respuesta (solo una marca, nada sensible) para no volver a preguntar.
   const FLAG = 'voidStaffSetup';
   const INICIALES = 'voidStaffIniciales'; // las últimas usadas aquí, la más reciente primero
+  // Aparato del equipo: lo que mida Google Analytics desde aquí va como tráfico interno, fuera de
+  // los informes. Es la misma clave que lee web/scripts/analitica.js (el panel no carga Analytics,
+  // pero las páginas públicas del mismo dominio sí). Solo una marca, sin datos de nadie.
+  const INTERNO = 'void-interno';
   function readLocal(k) {
     try {
       return localStorage.getItem(k);
@@ -556,6 +560,7 @@
 
   async function signedIn(staff) {
     state.me = staff;
+    writeLocal(INTERNO, '1');
     await loadPrograma();
     $('#who').innerHTML = `<b>${esc(staff.initials)}</b><span>${esc(staff.name)}${staff.role === 'admin' ? ' · admin' : ''}</span>`;
     $('#tab-equipo').hidden = staff.role !== 'admin';

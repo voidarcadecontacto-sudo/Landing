@@ -216,9 +216,14 @@ Si la publicación en Cloudflare falla por la versión de Node, agrega allá la 
 
 ## Cuántos clics
 
-La página cuenta los clics en WhatsApp (`whatsapp`), llamar (`llamar`), cómo llegar (`llegar`) y Pase
-VOID (`pase`), y los envíos del formulario (`reserva`). Sin cookies, sin IP y sin datos de la persona:
-solo el tipo y la hora. Funciona en el sitio de AWS; en Cloudflare no hay quien los reciba.
+La página cuenta los clics de contacto: WhatsApp (`whatsapp`), llamar (`llamar`), cómo llegar
+(`llegar`), "Califícanos" en Google Maps (`resena`) y los envíos del formulario de reservas
+(`reserva`); los enlaces al Pase VOID desde otra página (`pase`), y las redes: Instagram
+(`instagram`), TikTok (`tiktok`) y Facebook (`facebook`). Sin cookies, sin IP y sin datos de la
+persona: solo el tipo y la hora. Funciona en el sitio de AWS; en Cloudflare no hay quien los reciba.
+Los cuenta `web/scripts/landing.js` y los recibe `infra/evento.mjs`: la lista de tipos es la misma en
+los dos (`npm test` lo revisa). "Califícanos" y "Ver cómo llegar" usan el mismo enlace de Maps: el
+primero lleva `data-clic="resena"`.
 
 Para verlos: consola de AWS (región `us-east-1`) → CloudWatch → Logs Insights → grupo
 `/aws/lambda/void-arcade-prod-api`, elige las fechas y corre:
@@ -232,7 +237,9 @@ filter @message like /"evento":"clic"/
 
 Por día: cambia la tercera línea por `| stats count(*) as total by bin(1d), clic` y quita la última (el
 día se corta a las 7 p. m. de Colombia). Los registros duran **30 días**: anota los totales cada mes.
-Son aproximados: hay navegadores que bloquean estos avisos.
+Son aproximados: hay navegadores que bloquean estos avisos. Antes de este cambio, "Califícanos"
+contaba como `llegar`. Este conteo no separa los aparatos del equipo (eso solo lo hace Google
+Analytics).
 
 ### Google Analytics 4
 
@@ -247,22 +254,54 @@ La propiedad es **Void Arcade - voidarcadecy.com** (flujo web `voidarcadecy.com`
 hora de Colombia, pesos). En su medición mejorada están apagados los cambios de página por historial y
 las búsquedas en el sitio (`/pase/?q=` es un código, un teléfono o un @): no los prendas.
 
-La vista de página no es la automática de Google (esa lee la dirección real): `analitica.js` la manda a
-mano con la dirección y la página de origen limpias: la dirección va sin consulta (salvo las campañas
-`utm_*` y `gclid`) ni ancla, y el origen va sin consulta ni ancla, campañas incluidas.
-Además, `/pase/` nunca escribe el código en la barra: un enlace con `?q=` se lee y se borra en seguida, y
-el botón "Compartir" arma su propio enlace.
+**Una vista de página por carga.** gtag.js de esta propiedad manda la vista él solo apenas procesa
+`gtag('js')`, sin hacer caso a `send_page_view: false` ni a los parámetros de `gtag('config')` (medido
+en las peticiones `g/collect`, dic. 2026). Antes salían dos por carga: esa y una mandada a mano. Ahora
+no hay vista a mano: la dirección y el origen limpios van en un `gtag('set')` **antes** de
+`gtag('js')`, que es lo único que esa vista lee. La dirección va sin consulta (salvo las campañas
+`utm_*` y `gclid`) ni ancla, y el origen va sin consulta ni ancla, campañas incluidas. No cambies ese
+orden: `test/sitio.test.js` lo revisa. Además, `/pase/` nunca escribe el código en la barra: un enlace
+con `?q=` se lee y se borra en seguida, y el botón "Compartir" arma su propio enlace. Con
+`?ga_debug=1`, la vista de página no sale en DebugView (los demás eventos sí): esa vista no lee
+`debug_mode`.
+
+**Aparatos del equipo.** Su tráfico va marcado como interno (`traffic_type=internal`) para que no
+cuente como clientes. Un aparato queda marcado para siempre (en ese navegador; se guarda en
+`localStorage`) cuando:
+
+- se abre una vez cualquier página con `?interno=1`, p. ej. `https://voidarcadecy.com/?interno=1`
+  (`?interno=0` lo desmarca). Hazlo en tu celular, en el computador de caja y en cada navegador que
+  uses;
+- alguien entra al panel `/staff/` desde él: los aparatos de caja quedan marcados solos;
+- se usa `?ga_debug=1` fuera de `voidarcadecy.com` (una prueba nunca es un cliente).
+
+`?interno` no llega a Google: la dirección que se manda solo conserva las campañas. Para que GA4 los
+saque de los informes, el filtro de datos "Internal Traffic" (Administrar → Recopilación y modificación
+de datos → Filtros de datos) debe estar **activo**; en prueba solo los marca.
 
 | Evento | Parámetros | Cuándo |
 |---|---|---|
-| `page_view` | | Cada página pública. La dirección y el origen van sin `?q=` ni `#…` |
+| `page_view` | | Cada página pública, una vez por carga. La dirección y el origen van sin `?q=` ni `#…` |
 | `ver_seccion` | `seccion` (`tarifas`, `menu`, `reservas`…) | Portada: la primera vez que se ve cada sección |
-| `clic_contacto` | `tipo` (`whatsapp`, `llamar`, `llegar`, `pase`, `reserva`) | Los mismos clics de arriba |
+| `clic_contacto` | `tipo` (`whatsapp`, `llamar`, `llegar`, `reserva`, `resena`) | Contacto real. Evento clave |
+| `clic_pase` | | Un enlace a `/pase/` desde otra página |
+| `clic_red` | `tipo` (`instagram`, `tiktok`, `facebook`) | Redes, en `/enlaces/` y en el pie de página |
 | `consulta_pase` | `resultado` (`ok`, `no_encontrado`, `error`), `origen` | Cada consulta en `/pase/` |
 
-Para ver `seccion`, `tipo`, `resultado` y `origen` en los informes, créalos una vez en Administrar →
-Definiciones personalizadas como dimensiones de evento. Nunca se manda un dato de la persona: si agregas
-un evento, tampoco.
+Cada clic de `clic_contacto`, `clic_pase` y `clic_red` llega también al conteo propio de arriba con el
+mismo tipo (`pase` para `clic_pase`).
+
+Dimensiones personalizadas a crear una vez (Administrar → Definiciones personalizadas → Crear
+dimensión, ámbito **Evento**), con el parámetro de evento del mismo nombre:
+
+| Dimensión | Parámetro | Eventos |
+|---|---|---|
+| Sección | `seccion` | `ver_seccion` |
+| Tipo | `tipo` | `clic_contacto`, `clic_red` |
+| Resultado | `resultado` | `consulta_pase` |
+| Origen | `origen` | `consulta_pase` |
+
+Nunca se manda un dato de la persona: si agregas un evento, tampoco.
 
 ## Que Google te encuentre
 
