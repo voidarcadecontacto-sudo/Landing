@@ -274,9 +274,12 @@ no hay vista a mano: la dirección y el origen limpios van en un `gtag('set')` *
 `gtag('js')`, que es lo único que esa vista lee. La dirección va sin consulta (salvo las campañas
 `utm_*` y `gclid`) ni ancla, y el origen va sin consulta ni ancla, campañas incluidas. No cambies ese
 orden: `test/sitio.test.js` lo revisa. Además, `/pase/` nunca escribe el código en la barra: un enlace
-con `?q=` se lee y se borra en seguida, y el botón "Compartir" arma su propio enlace. Con
-`?ga_debug=1`, la vista de página no sale en DebugView (los demás eventos sí): esa vista no lee
-`debug_mode`.
+con `?q=` se lee y se borra en seguida, y el botón "Compartir" arma su propio enlace. `debug_mode`
+(con `?ga_debug=1`) y `traffic_type` (aparatos del equipo) van en ese mismo `set`, así que la vista
+también debe salir en DebugView y marcada como interna. La prueba solo simula a gtag.js: después de
+cambiar este orden, o si la vista no aparece en DebugView, míralo en las peticiones reales
+(herramientas del navegador → Red → `g/collect`, la de `en=page_view`): debe llevar `_dbg=1` con
+`?ga_debug=1`, `tt=internal` en un aparato del equipo y `dl` sin `?q=`.
 
 **Aparatos del equipo.** Su tráfico va marcado como interno (`traffic_type=internal`) para que no
 cuente como clientes. Un aparato queda marcado para siempre (en ese navegador; se guarda en
