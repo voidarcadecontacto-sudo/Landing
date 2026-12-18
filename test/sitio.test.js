@@ -343,6 +343,19 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
     assert.ok(!('postalCode' in n.address));
   });
 
+  test('menú: la portada y /menu/ muestran lo mismo, y Google recibe cada plato con su precio y lo que trae', () => {
+    const lista = (p) => [...p.limpio.matchAll(/<span class="menu-list__name">([^<]*)(?:<span class="menu-list__detalle">([^<]*)<\/span>)?\s*<\/span>\s*<span class="menu-list__price">([^<]*)<\/span>/g)]
+      .map(([, nombre, detalle, precio]) => ({ nombre: decodificar(nombre).trim(), detalle: detalle && decodificar(detalle), precio: Number(precio.replace(/\D/g, '')) }));
+    const [portada, menu] = ['/', '/menu/'].map((r) => paginas.find((p) => p.ruta === r));
+    const visibles = lista(menu);
+    assert.ok(visibles.length, '/menu/ no muestra productos');
+    assert.deepEqual(lista(portada), visibles);
+    const carta = JSON.parse(menu.scripts.find((s) => s.a.type === 'application/ld+json').cuerpo)['@graph'].find((x) => x['@type'] === 'Menu');
+    const items = carta.hasMenuSection.flatMap((s) => s.hasMenuItem);
+    sinFallas(visibles.filter((v) => !items.some((i) => i.name === v.nombre && i.offers.price === v.precio && i.description === v.detalle))
+      .map((v) => `"${v.nombre}" no llega igual a los datos para Google`));
+  });
+
   test('reserva: nombre, fecha y hora obligatorios, sin topes que bloqueen la Party LAN', () => {
     const campos = paginas.find((p) => p.ruta === '/').de('input');
     for (const n of ['nombre', 'fecha', 'hora']) assert.ok('required' in campos.find((c) => c.name === n), `${n} debe ser obligatorio`);
