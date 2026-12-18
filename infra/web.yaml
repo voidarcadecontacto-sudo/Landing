@@ -217,11 +217,16 @@ Resources:
         function ir(codigo, destino) {
           return { statusCode: codigo, headers: { location: { value: destino } } };
         }
+        // La consulta (utm_* de la bio, de un QR...) pasa al destino, antes de su ancla.
+        function conConsulta(destino, q) {
+          var i = destino.indexOf('#');
+          return i < 0 ? destino + q : destino.slice(0, i) + q + destino.slice(i);
+        }
         function handler(event) {
           var r = event.request, u = r.uri, q = r.rawQueryString();
           q = q ? '?' + q : '';
-          if (ATAJOS[u]) return ir(302, ATAJOS[u]);
-          if (VIEJAS[u]) return ir(301, VIEJAS[u]);
+          if (ATAJOS[u]) return ir(302, conConsulta(ATAJOS[u], q));
+          if (VIEJAS[u]) return ir(301, conConsulta(VIEJAS[u], q));
           if (CARPETAS.indexOf(u) >= 0) u += '/';
           // Con dominio propio, www y la URL de CloudFront llevan a la direccion oficial.
           if (DOMINIO && r.headers.host.value !== DOMINIO) return ir(301, 'https://' + DOMINIO + u + q);
@@ -239,10 +244,16 @@ Resources:
     Properties:
       Name: !Sub 'void-arcade-${Entorno}-ip'
       AutoPublish: true
-      FunctionConfig: { Comment: Void Arcade - IP real del visitante para los limites de intentos, Runtime: cloudfront-js-2.0 }
+      FunctionConfig: { Comment: Void Arcade - IP y direccion del visitante para la API, Runtime: cloudfront-js-2.0 }
       FunctionCode: |
+        // La IP real, para los limites de intentos. La direccion con la que se abrio la pagina,
+        // para que /api/evento solo cuente clics de ella (infra/lambda.mjs). Las dos se escriben
+        // encima de lo que mande el visitante.
         function handler(event) {
-          event.request.headers['x-ip-visitante'] = { value: event.viewer.ip };
+          var h = event.request.headers;
+          h['x-ip-visitante'] = { value: event.viewer.ip };
+          if (h.host) h['x-host-visitante'] = { value: h.host.value };
+          else delete h['x-host-visitante'];
           return event.request;
         }
       Tags:

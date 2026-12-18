@@ -75,6 +75,12 @@ menú…). También abre con `voidarcadecy.com/links`. No sale en Google: es sol
 las redes. En Instagram: Editar perfil → Enlaces. Los botones están en `web/data/enlaces.ts`: cada uno
 lleva un `icono` (de `web/components/Iconos.astro`) o un `dibujo` de 48x48 de `public/img/pixel/`.
 
+**Para el dueño:** en la bio de Instagram pon exactamente
+`https://voidarcadecy.com/links?utm_source=instagram&utm_medium=bio`. Así Google Analytics separa a
+quien llega desde la bio (fuente `instagram`, medio `bio`). `/links` lleva a `/enlaces/` sin perder la
+consulta, y lo mismo hacen los PDF viejos (`infra/web.yaml`, función `Rutas`; lo prueba
+`test/cloudfront.test.js`). Para TikTok o Facebook, cambia `utm_source` por `tiktok` o `facebook`.
+
 ### Fechas del Pase VOID
 
 En `config/temporada.json`, con formato año-mes-día. Los dos días cuentan:
@@ -222,8 +228,15 @@ La página cuenta los clics de contacto: WhatsApp (`whatsapp`), llamar (`llamar`
 (`instagram`), TikTok (`tiktok`) y Facebook (`facebook`). Sin cookies, sin IP y sin datos de la
 persona: solo el tipo y la hora. Funciona en el sitio de AWS; en Cloudflare no hay quien los reciba.
 Los cuenta `web/scripts/landing.js` y los recibe `infra/evento.mjs`: la lista de tipos es la misma en
-los dos (`npm test` lo revisa). "Califícanos" y "Ver cómo llegar" usan el mismo enlace de Maps: el
-primero lleva `data-clic="resena"`.
+los dos (`npm test` lo revisa) y cualquier otro tipo se rechaza. "Califícanos" y "Ver cómo llegar" usan
+el mismo enlace de Maps: el primero lleva `data-clic="resena"`.
+
+Solo cuentan los clics que vienen de la página misma: el aviso debe traer `Origin` (o, si no, `Referer`)
+`https://voidarcadecy.com` o `https://www.voidarcadecy.com`, o la dirección con la que se abrió el
+sitio (en `prueba`, la de CloudFront; en tu computador, la de `npm run preview`). Esa dirección la pone
+la función `Ip` de CloudFront en `x-host-visitante`, encima de lo que mande el visitante. Lo demás
+recibe un error y no se anota: así una página de otro sitio no infla los conteos. Un script que
+invente esas cabeceras sí podría; lo frena el tope de la ruta (5 por segundo, `infra/web.yaml`).
 
 Para verlos: consola de AWS (región `us-east-1`) → CloudWatch → Logs Insights → grupo
 `/aws/lambda/void-arcade-prod-api`, elige las fechas y corre:

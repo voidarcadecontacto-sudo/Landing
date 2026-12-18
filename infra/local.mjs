@@ -84,7 +84,8 @@ createServer(async (req, res) => {
         method: req.method, headers: req.headers,
         body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(trozos),
       });
-      const r = url.pathname === '/api/evento' ? await recibirEvento(peticion) : await atender(peticion);
+      // Los clics solo cuentan desde la página que sirve este mismo servidor.
+      const r = url.pathname === '/api/evento' ? await recibirEvento(peticion, [`http://${req.headers.host}`]) : await atender(peticion);
       res.writeHead(r.status, { ...Object.fromEntries([...r.headers].filter(([k]) => k !== 'set-cookie')), 'set-cookie': r.headers.getSetCookie() });
       return res.end(await r.text());
     }

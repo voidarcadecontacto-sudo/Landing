@@ -105,18 +105,22 @@ describe('infra/lambda.mjs', () => {
     assert.equal((await pedir('GET', '/api/pase/ranking')).statusCode, 200);
   });
 
+  // Lo que manda sendBeacon desde la página publicada, ya pasado por la función Ip de CloudFront.
+  const DESDE_LA_PAGINA = { origin: 'https://voidarcadecy.com', 'x-host-visitante': 'voidarcadecy.com' };
+  const clic = (body, headers = {}) => pedir('POST', '/api/evento', { body, headers: { ...DESDE_LA_PAGINA, ...headers } });
+
   test('/api/evento cuenta los tipos de la lista con una línea JSON y sin abrir la base', async (t) => {
     const registro = t.mock.method(console, 'log', () => {});
     const tipos = ['whatsapp', 'llamar', 'llegar', 'reserva', 'resena', 'pase', 'instagram', 'tiktok', 'facebook'];
     for (const tipo of tipos) {
-      const r = await pedir('POST', '/api/evento', { body: { tipo } });
+      const r = await clic({ tipo });
       assert.equal(r.statusCode, 204);
       assert.equal(r.body, '');
       assert.equal(r.headers['cache-control'], 'no-store');
     }
     // API Gateway puede mandar el cuerpo en base64.
     const enBase64 = await pedir('POST', '/api/evento', {
-      body: {}, cuerpo: Buffer.from('{"tipo":"pase"}').toString('base64'),
+      body: {}, cuerpo: Buffer.from('{"tipo":"pase"}').toString('base64'), headers: DESDE_LA_PAGINA,
     });
     assert.equal(enBase64.statusCode, 204);
     assert.deepEqual(registro.mock.calls.map((c) => JSON.parse(c.arguments[0])), [...tipos, 'pase'].map((tipo) => ({ evento: 'clic', tipo })));
@@ -127,13 +131,44 @@ describe('infra/lambda.mjs', () => {
     const registro = t.mock.method(console, 'log', () => {});
     const malos = [{ tipo: 'otro' }, { tipo: ['pase'] }, {}, null, 'pase', { tipo: 'pase', relleno: 'x'.repeat(200) }];
     for (const body of malos) {
-      const r = await pedir('POST', '/api/evento', { body, headers: { 'content-type': 'application/json' } });
+      const r = await clic(body, { 'content-type': 'application/json' });
       assert.equal(r.statusCode, 400, JSON.stringify(body));
     }
-    // Lo que puede mandar un formulario de otro sitio: no es JSON declarado.
-    assert.equal((await pedir('POST', '/api/evento', { body: { tipo: 'pase' }, headers: { 'content-type': 'text/plain' } })).statusCode, 400);
+    // Lo que puede mandar un formulario: no es JSON declarado.
+    assert.equal((await clic({ tipo: 'pase' }, { 'content-type': 'text/plain' })).statusCode, 400);
     assert.equal((await pedir('GET', '/api/evento')).statusCode, 405);
     assert.equal(registro.mock.callCount(), 0);
+    assert.deepEqual(tabla.pedidos, []);
+  });
+
+  test('/api/evento solo cuenta los clics que vienen de la página', async (t) => {
+    const registro = t.mock.method(console, 'log', () => {});
+    const cuenta = async (headers) => {
+      const r = await pedir('POST', '/api/evento', { body: { tipo: 'whatsapp' }, headers });
+      return r.statusCode;
+    };
+    // El dominio y su www, aunque la función Ip no hubiera puesto la dirección.
+    assert.equal(await cuenta({ origin: 'https://voidarcadecy.com' }), 204);
+    assert.equal(await cuenta({ origin: 'https://www.voidarcadecy.com', 'x-host-visitante': 'www.voidarcadecy.com' }), 204);
+    // Prueba (sin dominio): la página y la API comparten la dirección de CloudFront.
+    assert.equal(await cuenta({ origin: 'https://d1prueba.cloudfront.net', 'x-host-visitante': 'd1prueba.cloudfront.net' }), 204);
+    // Sin Origin, vale el sitio de Referer.
+    assert.equal(await cuenta({ referer: 'https://voidarcadecy.com/enlaces/?utm_source=instagram' }), 204);
+    assert.equal(registro.mock.callCount(), 4);
+
+    // Otro sitio, o nada que diga de dónde viene: no se cuenta y no queda en el registro.
+    const ajenos = [
+      {},
+      { origin: 'https://otro.co', 'x-host-visitante': 'voidarcadecy.com' },
+      { origin: 'https://voidarcadecy.com.malo.co' },
+      { origin: 'http://voidarcadecy.com' },
+      { origin: 'null', referer: 'https://voidarcadecy.com/' },
+      { origin: 'https://d1prueba.cloudfront.net', 'x-host-visitante': 'voidarcadecy.com' },
+      { referer: 'https://otro.co/?voidarcadecy.com' },
+      { referer: 'no es una dirección' },
+    ];
+    for (const headers of ajenos) assert.equal(await cuenta(headers), 422, JSON.stringify(headers));
+    assert.equal(registro.mock.callCount(), 4);
     assert.deepEqual(tabla.pedidos, []);
   });
 

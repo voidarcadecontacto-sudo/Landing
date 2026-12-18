@@ -789,6 +789,16 @@ async function main() {
   esperar(await entrar('CP', '730592', { cookie: setup.equipo }), 200, 'entra de una vez con el PIN nuevo');
   paso('equipo: desactivar corta la sesión y el aparato, reactivar exige un PIN nuevo y distinto, iniciales únicas entre activos, PIN nuevo quita el bloqueo');
 
+  // ── Conteo de clics: solo desde la página que sirve este mismo servidor ──
+  const clic = async (headers) => (await fetch(`${BASE}/api/evento`, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{"tipo":"resena"}',
+  })).status;
+  assert.equal(await clic({ origin: BASE }), 204, 'clic desde la página');
+  assert.equal(await clic({ referer: `${BASE}/enlaces/` }), 204, 'clic sin Origin, con Referer de la página');
+  assert.equal(await clic({ origin: 'https://otro.co' }), 403, 'clic desde otro sitio');
+  assert.equal(await clic({}), 403, 'clic sin decir de dónde viene');
+  paso('conteo de clics: solo cuenta los que vienen de la página');
+
   // ── Logout ──
   esperar(await api('POST', '/api/staff/logout', { cookie: admin }), 200, 'logout');
   esperar(await api('GET', '/api/staff/me', { cookie: admin }), 401, 'me tras logout');

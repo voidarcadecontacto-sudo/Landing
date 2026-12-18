@@ -15,11 +15,15 @@ export function cspDe(ruta) {
   return ruta.startsWith('/staff') ? CSP.staff : CSP.sitio;
 }
 
-const codigo = bloque('Rutas').split('FunctionCode: !Sub |\n')[1].split(/^      \w/m)[0];
+/** El handler de una función de CloudFront de web.yaml (Rutas, Ip), con el dominio puesto. */
+export function funcionDe(nombre, dominio = '') {
+  const codigo = bloque(nombre).split(/FunctionCode: (?:!Sub )?\|\n/)[1].split(/^      \w/m)[0];
+  return new Function(`'use strict';${codigo.replaceAll('${Dominio}', dominio)}\nreturn handler;`)();
+}
 
 /** La función Rutas tal como corre en CloudFront: (url, host) -> { redirige } | { archivo }. */
 export function crearRutas(dominio = '') {
-  const handler = new Function(`'use strict';${codigo.replaceAll('${Dominio}', dominio)}\nreturn handler;`)();
+  const handler = funcionDe('Rutas', dominio);
   return ({ pathname, search }, host = '') => {
     const r = handler({
       request: { uri: pathname, rawQueryString: () => search.slice(1) || undefined, headers: { host: { value: host } } },
