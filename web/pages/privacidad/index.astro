@@ -82,7 +82,7 @@ const conAnalitica = Boolean(analitica.ga4.trim());
         }
         <li><strong>Reservas.</strong> El formulario arma un mensaje y lo mandas tú por WhatsApp. La página no lo guarda.</li>
         <li><strong>Panel del equipo.</strong> Si alguien falla el ingreso, guardamos su dirección IP para frenar abusos. Pasado un día, se borra con el siguiente ingreso del equipo.</li>
-        <li><strong>En tu dispositivo.</strong> Tu navegador recuerda el número de la tarjeta que consultaste y si pausaste el movimiento. En los aparatos del equipo recuerda también que son del equipo, para no contarlos como visitas. Se borra al limpiar los datos del navegador.</li>
+        <li><strong>En tu dispositivo.</strong> Tu navegador recuerda el número de la tarjeta que consultaste y si pausaste el movimiento.{conAnalitica && ' En los aparatos del equipo recuerda también que son del equipo: sus visitas le llegan igual a Google Analytics, pero marcadas, para separarlas de las de los clientes.'} Se borra al limpiar los datos del navegador.</li>
       </ul>
 
       <h2>Desde cuándo</h2>
