@@ -32,7 +32,7 @@ const { calle, ciudad, departamento } = negocio.direccion;
         <div>
           <p class="place__label">Google Maps</p>
           <p class="place__dato" aria-hidden="true">{Array.from({ length: 5 }, () => <Icono nombre="star" tam={24} />)}</p>
-          <a class="btn btn--primary" href={negocio.mapa} target="_blank" rel="noopener">Califícanos<span class="visually-hidden"> en Google Maps</span></a>
+          <a class="btn btn--primary" href={negocio.mapa} target="_blank" rel="noopener" data-clic="resena">Califícanos<span class="visually-hidden"> en Google Maps</span></a>
         </div>
       </li>
       <li class="place__card">

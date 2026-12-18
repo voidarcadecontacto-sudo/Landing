@@ -75,6 +75,12 @@ menú…). También abre con `voidarcadecy.com/links`. No sale en Google: es sol
 las redes. En Instagram: Editar perfil → Enlaces. Los botones están en `web/data/enlaces.ts`: cada uno
 lleva un `icono` (de `web/components/Iconos.astro`) o un `dibujo` de 48x48 de `public/img/pixel/`.
 
+**Para el dueño:** en la bio de Instagram pon exactamente
+`https://voidarcadecy.com/links?utm_source=instagram&utm_medium=bio`. Así Google Analytics separa a
+quien llega desde la bio (fuente `instagram`, medio `bio`). `/links` lleva a `/enlaces/` sin perder la
+consulta, y lo mismo hacen los PDF viejos (`infra/web.yaml`, función `Rutas`; lo prueba
+`test/cloudfront.test.js`). Para TikTok o Facebook, cambia `utm_source` por `tiktok` o `facebook`.
+
 ### Fechas del Pase VOID
 
 En `config/temporada.json`, con formato año-mes-día. Los dos días cuentan:
@@ -195,6 +201,9 @@ La primera vez, entra a `/staff/` y crea el primer admin con la `SETUP_KEY` de `
 
 - [ ] Llena `razonSocial`, `nit` y `correoDatos` en `web/data/negocio.ts` → `legal`, con datos reales, y
   publica. Confirma también `vigenteDesde`: no puede ser anterior al día en que se publica la política.
+  Cada vez que cambia el texto de `/privacidad/`, `npm test` falla hasta que pongas `vigenteDesde` en el
+  día de la publicación (y la huella nueva en `test/sitio.test.js`). Como el aviso de caja lleva esa
+  fecha, reimprímelo.
 - [ ] Imprime el [aviso](#aviso-de-privacidad-para-la-caja) **después** de llenar `legal` y pégalo en caja.
 - [ ] Lee el QR impreso con un celular: debe abrir `/privacidad/`.
 - [ ] **Antes del 31 de enero de 2027** (`borradoMaximo`): entra al panel → Equipo → "Datos de los
@@ -216,9 +225,21 @@ Si la publicación en Cloudflare falla por la versión de Node, agrega allá la 
 
 ## Cuántos clics
 
-La página cuenta los clics en WhatsApp (`whatsapp`), llamar (`llamar`), cómo llegar (`llegar`) y Pase
-VOID (`pase`), y los envíos del formulario (`reserva`). Sin cookies, sin IP y sin datos de la persona:
-solo el tipo y la hora. Funciona en el sitio de AWS; en Cloudflare no hay quien los reciba.
+La página cuenta los clics de contacto: WhatsApp (`whatsapp`), llamar (`llamar`), cómo llegar
+(`llegar`), "Califícanos" en Google Maps (`resena`) y los envíos del formulario de reservas
+(`reserva`); los enlaces al Pase VOID desde otra página (`pase`), y las redes: Instagram
+(`instagram`), TikTok (`tiktok`) y Facebook (`facebook`). Sin cookies, sin IP y sin datos de la
+persona: solo el tipo y la hora. Funciona en el sitio de AWS; en Cloudflare no hay quien los reciba.
+Los cuenta `web/scripts/landing.js` y los recibe `infra/evento.mjs`: la lista de tipos es la misma en
+los dos (`npm test` lo revisa) y cualquier otro tipo se rechaza. "Califícanos" y "Ver cómo llegar" usan
+el mismo enlace de Maps: el primero lleva `data-clic="resena"`.
+
+Solo cuentan los clics que vienen de la página misma: el aviso debe traer `Origin` (o, si no, `Referer`)
+`https://voidarcadecy.com` o `https://www.voidarcadecy.com`, o la dirección con la que se abrió el
+sitio (en `prueba`, la de CloudFront; en tu computador, la de `npm run preview`). Esa dirección la pone
+la función `Ip` de CloudFront en `x-host-visitante`, encima de lo que mande el visitante. Lo demás
+recibe un error y no se anota: así una página de otro sitio no infla los conteos. Un script que
+invente esas cabeceras sí podría; lo frena el tope de la ruta (5 por segundo, `infra/web.yaml`).
 
 Para verlos: consola de AWS (región `us-east-1`) → CloudWatch → Logs Insights → grupo
 `/aws/lambda/void-arcade-prod-api`, elige las fechas y corre:
@@ -232,7 +253,9 @@ filter @message like /"evento":"clic"/
 
 Por día: cambia la tercera línea por `| stats count(*) as total by bin(1d), clic` y quita la última (el
 día se corta a las 7 p. m. de Colombia). Los registros duran **30 días**: anota los totales cada mes.
-Son aproximados: hay navegadores que bloquean estos avisos.
+Son aproximados: hay navegadores que bloquean estos avisos. Antes de este cambio, "Califícanos"
+contaba como `llegar`. Este conteo no separa los aparatos del equipo (eso solo lo hace Google
+Analytics).
 
 ### Google Analytics 4
 
@@ -244,25 +267,79 @@ probar en tu computador o en `prueba`, abre la página con `?ga_debug=1` (vale p
 `?ga_debug=0` lo quita) y mira GA4 → Administrar → DebugView. Todo está en `web/scripts/analitica.js`.
 
 La propiedad es **Void Arcade - voidarcadecy.com** (flujo web `voidarcadecy.com`, ID `G-4HPWH3R8CC`,
-hora de Colombia, pesos). En su medición mejorada están apagados los cambios de página por historial y
-las búsquedas en el sitio (`/pase/?q=` es un código, un teléfono o un @): no los prendas.
+hora de Colombia, pesos). Esto debe quedar **apagado**; no lo prendas:
 
-La vista de página no es la automática de Google (esa lee la dirección real): `analitica.js` la manda a
-mano con la dirección y la página de origen limpias: la dirección va sin consulta (salvo las campañas
-`utm_*` y `gclid`) ni ancla, y el origen va sin consulta ni ancla, campañas incluidas.
-Además, `/pase/` nunca escribe el código en la barra: un enlace con `?q=` se lee y se borra en seguida, y
-el botón "Compartir" arma su propio enlace.
+- en la medición mejorada, los cambios de página por historial y las búsquedas en el sitio (`/pase/?q=`
+  es un código, un teléfono o un @);
+- en la medición mejorada, los **clics salientes**: WhatsApp, Maps y las redes ya llegan como
+  `clic_contacto` y `clic_red`. Con ellos prendidos, cada uno llega además como `click` y se cuenta dos
+  veces;
+- la **recopilación de datos proporcionados por los usuarios** (Administrar → Recopilación de datos):
+  busca sola correos, teléfonos y direcciones en la página, y a Google no se le mandan datos de la
+  persona (lo promete `/privacidad/`).
+
+**Una vista de página por carga.** gtag.js de esta propiedad manda la vista él solo apenas procesa
+`gtag('js')`, sin hacer caso a `send_page_view: false` ni a los parámetros de `gtag('config')` (medido
+en las peticiones `g/collect`, dic. 2026). Antes salían dos por carga: esa y una mandada a mano. Ahora
+no hay vista a mano: la dirección y el origen limpios van en un `gtag('set')` **antes** de
+`gtag('js')`, que es lo único que esa vista lee. La dirección va sin consulta (salvo las campañas
+`utm_*` y `gclid`) ni ancla, y el origen va sin consulta ni ancla, campañas incluidas. No cambies ese
+orden: `test/sitio.test.js` lo revisa. Además, `/pase/` nunca escribe el código en la barra: un enlace
+con `?q=` se lee y se borra en seguida, y el botón "Compartir" arma su propio enlace. `debug_mode`
+(con `?ga_debug=1`) y `traffic_type` (aparatos del equipo) van en ese mismo `set`. La vista sí sale
+marcada como interna, pero **no** lleva `debug_mode` (medido en Chrome, dic. 2026): en DebugView
+aparecen los demás eventos, no la vista. La prueba solo simula a gtag.js: después de cambiar este
+orden, míralo en las peticiones reales (herramientas del navegador → Red → `g/collect`, la de
+`en=page_view`): debe llevar `tt=internal` en un aparato del equipo y `dl` sin `?q=`.
+
+**Aparatos del equipo.** Su tráfico va marcado como interno (`traffic_type=internal`) para que no
+cuente como clientes. La marca se guarda en `localStorage` de ese navegador y dura lo que el navegador
+la conserve. Un aparato queda marcado cuando:
+
+- se abre una vez cualquier página con `?interno=1`, p. ej. `https://voidarcadecy.com/?interno=1`
+  (`?interno=0` lo desmarca). Hazlo en tu celular, en el computador de caja y en cada navegador que
+  uses;
+- alguien entra al panel `/staff/` desde él: los aparatos de caja quedan marcados solos;
+- se usa `?ga_debug=1` fuera de `voidarcadecy.com` (una prueba nunca es un cliente).
+
+La marca se pierde si borras los datos del navegador, y en una ventana privada no dura. En iPhone
+(cualquier navegador) y en Safari de Mac también se pierde si pasan 7 días de uso del navegador sin
+abrir y tocar la página: el navegador borra lo que guardó la página. Si pasas una semana sin entrar,
+vuelve a abrir `?interno=1`. Los
+aparatos de caja que entran a `/staff/` a diario se vuelven a marcar solos. El navegador que abre
+Instagram (o TikTok, o WhatsApp) desde la bio o un mensaje es otro navegador, con su propia marca: ábrelo
+ahí también con `?interno=1`, o no lo uses para mirar la página.
+
+`?interno` no llega a Google: la dirección que se manda solo conserva las campañas. Tampoco se queda
+en la barra: la página lo lee y lo borra en seguida (igual `?ga_debug`), así que copiar la dirección
+para compartirla no marca a nadie. Igual, nunca compartas un enlace que tú escribiste con
+`?interno=1`: quien lo abra queda marcado como del equipo y sale de los informes. Para que GA4 los
+saque de los informes, el filtro de datos "Internal Traffic" (Administrar → Recopilación y modificación
+de datos → Filtros de datos) debe estar **activo**; en prueba solo los marca.
 
 | Evento | Parámetros | Cuándo |
 |---|---|---|
-| `page_view` | | Cada página pública. La dirección y el origen van sin `?q=` ni `#…` |
+| `page_view` | | Cada página pública, una vez por carga. La dirección y el origen van sin `?q=` ni `#…` |
 | `ver_seccion` | `seccion` (`tarifas`, `menu`, `reservas`…) | Portada: la primera vez que se ve cada sección |
-| `clic_contacto` | `tipo` (`whatsapp`, `llamar`, `llegar`, `pase`, `reserva`) | Los mismos clics de arriba |
+| `clic_contacto` | `tipo` (`whatsapp`, `llamar`, `llegar`, `reserva`, `resena`) | Contacto real. Evento clave |
+| `clic_pase` | | Un enlace a `/pase/` desde otra página |
+| `clic_red` | `tipo` (`instagram`, `tiktok`, `facebook`) | Redes, en `/enlaces/` y en el pie de página |
 | `consulta_pase` | `resultado` (`ok`, `no_encontrado`, `error`), `origen` | Cada consulta en `/pase/` |
 
-Para ver `seccion`, `tipo`, `resultado` y `origen` en los informes, créalos una vez en Administrar →
-Definiciones personalizadas como dimensiones de evento. Nunca se manda un dato de la persona: si agregas
-un evento, tampoco.
+Cada clic de `clic_contacto`, `clic_pase` y `clic_red` llega también al conteo propio de arriba con el
+mismo tipo (`pase` para `clic_pase`).
+
+Dimensiones personalizadas a crear una vez (Administrar → Definiciones personalizadas → Crear
+dimensión, ámbito **Evento**), con el parámetro de evento del mismo nombre:
+
+| Dimensión | Parámetro | Eventos |
+|---|---|---|
+| Sección | `seccion` | `ver_seccion` |
+| Tipo | `tipo` | `clic_contacto`, `clic_red` |
+| Resultado | `resultado` | `consulta_pase` |
+| Origen | `origen` | `consulta_pase` |
+
+Nunca se manda un dato de la persona: si agregas un evento, tampoco.
 
 ## Que Google te encuentre
 

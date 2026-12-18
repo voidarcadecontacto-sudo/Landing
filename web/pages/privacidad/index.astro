@@ -66,7 +66,7 @@ const conAnalitica = Boolean(analitica.ga4.trim());
           conAnalitica ? (
             <Fragment>
               <li><strong>Google Analytics.</strong> Contamos las visitas de forma anónima con Google Analytics: qué páginas y secciones se ven, qué botones se tocan, desde qué tipo de aparato y desde qué ciudad. Para eso tu navegador guarda cookies de Google Analytics. No le mandamos ningún dato del Pase VOID: ni tu nombre, ni tu teléfono, ni tu Instagram, ni el número de tu tarjeta, ni lo que escribes al consultar.</li>
-              <li><strong>Si no quieres que te cuenten.</strong> Bloquea las cookies de este sitio en la configuración de tu navegador o instala el <a href="https://tools.google.com/dlpage/gaoptout?hl=es" rel="noopener">complemento de inhabilitación de Google Analytics</a>. La página funciona igual.</li>
+              <li><strong>Si no quieres que te cuenten.</strong> Instala el <a href="https://tools.google.com/dlpage/gaoptout?hl=es" rel="noopener">complemento de inhabilitación de Google Analytics</a> o usa un bloqueador de rastreo en tu navegador. Bloquear las cookies no basta: Google Analytics igual recibe la visita. La página funciona igual.</li>
               <li><strong>Otras cookies.</strong> Solo las usa el panel del equipo, para su ingreso.</li>
             </Fragment>
           ) : (
@@ -75,14 +75,14 @@ const conAnalitica = Boolean(analitica.ga4.trim());
         }
         {
           conAnalitica ? (
-            <li><strong>Clics.</strong> Contamos cuántas veces se tocan los botones de WhatsApp, llamar, cómo llegar, reservar y Pase VOID. Nuestro conteo es solo un número, pero esos clics también le llegan a Google Analytics, como el resto de la visita y con su cookie.</li>
+            <li><strong>Clics.</strong> Contamos cuántas veces se tocan los botones de WhatsApp, llamar, cómo llegar, calificarnos en Google Maps, reservar, Pase VOID e Instagram, TikTok y Facebook. Nuestro conteo es solo un número, pero esos clics también le llegan a Google Analytics, como el resto de la visita y con su cookie.</li>
           ) : (
-            <li><strong>Clics.</strong> Contamos cuántas veces se tocan los botones de WhatsApp, llamar, cómo llegar, reservar y Pase VOID. Es solo un número: no anotamos quién fue.</li>
+            <li><strong>Clics.</strong> Contamos cuántas veces se tocan los botones de WhatsApp, llamar, cómo llegar, calificarnos en Google Maps, reservar, Pase VOID e Instagram, TikTok y Facebook. Es solo un número: no anotamos quién fue.</li>
           )
         }
         <li><strong>Reservas.</strong> El formulario arma un mensaje y lo mandas tú por WhatsApp. La página no lo guarda.</li>
         <li><strong>Panel del equipo.</strong> Si alguien falla el ingreso, guardamos su dirección IP para frenar abusos. Pasado un día, se borra con el siguiente ingreso del equipo.</li>
-        <li><strong>En tu dispositivo.</strong> Tu navegador recuerda el número de la tarjeta que consultaste y si pausaste el movimiento. Se borra al limpiar los datos del navegador.</li>
+        <li><strong>En tu dispositivo.</strong> Tu navegador recuerda el número de la tarjeta que consultaste y si pausaste el movimiento.{conAnalitica && ' En los aparatos del equipo recuerda también que son del equipo: sus visitas le llegan igual a Google Analytics, pero marcadas, para separarlas de las de los clientes.'} Se borra al limpiar los datos del navegador.</li>
       </ul>
 
       <h2>Desde cuándo</h2>

@@ -43,6 +43,14 @@ function cors(evento) {
   };
 }
 
+// Los clics solo cuentan si vienen de la página: del dominio propio o, en prueba (sin dominio), de la
+// dirección con la que se abrió. Esa dirección la pone la función Ip de CloudFront (web.yaml) en
+// x-host-visitante, encima de lo que mande el visitante.
+function origenesClic(evento) {
+  const host = evento.headers['x-host-visitante'];
+  return host ? [...ORIGENES, `https://${host}`] : ORIGENES;
+}
+
 const respuesta = (statusCode, error) => ({
   statusCode,
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -65,7 +73,7 @@ export async function handler(evento) {
       body: conCuerpo ? Buffer.from(evento.body || '', evento.isBase64Encoded ? 'base64' : 'utf8') : undefined,
     });
     // Los clics no pasan por la base.
-    const res = evento.rawPath === '/api/evento' ? await recibirEvento(peticion) : await atender(peticion);
+    const res = evento.rawPath === '/api/evento' ? await recibirEvento(peticion, origenesClic(evento)) : await atender(peticion);
     const salida = Object.fromEntries([...res.headers].filter(([k]) => k !== 'set-cookie'));
     return {
       // CloudFront cambia los 403 por la página 404 (así responde S3 cuando falta un archivo).
