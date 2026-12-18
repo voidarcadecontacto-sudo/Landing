@@ -459,8 +459,19 @@ describe('analitica.js: una sola vista por carga y a Google nunca le llega el c�
     const local = new Map(Object.entries(guardado));
     const agregados = [];
     const alCargar = [];
+    // La barra de direcciones: replaceState la cambia como en el navegador, y queda anotado cuándo
+    // (cuántas cosas había en la capa de datos y si ya se había pedido gtag.js).
+    const barra = [];
     const contexto = {
       location: { href: u.href, hostname: u.hostname, pathname: u.pathname, search: u.search, hash: u.hash },
+      history: {
+        state: null,
+        replaceState: (_estado, _titulo, dir) => {
+          const n = new URL(dir, contexto.location.href);
+          Object.assign(contexto.location, { href: n.href, pathname: n.pathname, search: n.search, hash: n.hash });
+          barra.push({ dir: n.href, gtagPedido: agregados.length > 0 });
+        },
+      },
       document: {
         title: 'Pase VOID | Void Arcade',
         referrer,
@@ -481,7 +492,7 @@ describe('analitica.js: una sola vista por carga y a Google nunca le llega el c�
     runInNewContext(codigo, contexto);
     // gtag() guarda el objeto arguments: se pasa a arreglo para comparar.
     const capa = (contexto.dataLayer ?? []).map((a) => Array.from(a));
-    return { capa, agregados, alCargar, local, voidAnalitica: contexto.voidAnalitica, contexto, u, referrer };
+    return { capa, agregados, alCargar, local, barra, voidAnalitica: contexto.voidAnalitica, contexto, u, referrer };
   }
 
   /**
@@ -595,6 +606,26 @@ describe('analitica.js: una sola vista por carga y a Google nunca le llega el c�
       const quita = correr('https://voidarcadecy.com/?interno=0', '', { guardado });
       assert.equal(interno(quita), undefined);
       assert.equal(quita.local.has('void-interno'), false);
+    });
+
+    // Si ?interno=1 se quedara en la barra, el dueño podría copiar esa dirección y compartirla: cada
+    // cliente que la abra quedaría marcado como del equipo para siempre y saldría de los informes.
+    test('?interno y ?ga_debug se borran de la barra después de leerlos; lo demás queda', () => {
+      const r = correr('https://voidarcadecy.com/pase/?interno=1&q=V-0001&utm_source=instagram&ga_debug=1#resultado', '', { readyState: 'loading' });
+      assert.equal(interno(r), 'internal', 'se leyó antes de borrarlo');
+      assert.equal(r.barra.length, 1, 'un solo cambio de dirección');
+      assert.equal(r.contexto.location.href, 'https://voidarcadecy.com/pase/?q=V-0001&utm_source=instagram#resultado',
+        'el ?q= (lo borra pase.js), las campañas y el ancla quedan');
+      assert.equal(r.barra[0].gtagPedido, false, 'se borra antes de pedir gtag.js: si no, cuenta como otra vista');
+
+      const enOtroDominio = correr('https://prueba.example.com/?interno=1');
+      assert.equal(enOtroDominio.contexto.location.href, 'https://prueba.example.com/', 'también sin Google');
+
+      const quita = correr('https://voidarcadecy.com/?interno=0', '', { guardado: { 'void-interno': '1' } });
+      assert.equal(quita.contexto.location.href, 'https://voidarcadecy.com/');
+      assert.equal(quita.local.has('void-interno'), false);
+
+      assert.equal(correr('https://voidarcadecy.com/?utm_source=tiktok').barra.length, 0, 'sin esos parámetros no toca la barra');
     });
 
     test('el panel marca el aparato con la misma clave que lee analitica.js', () => {

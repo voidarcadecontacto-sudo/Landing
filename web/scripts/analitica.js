@@ -51,7 +51,8 @@ const activa = prueba || (/^G-[A-Z0-9]+$/.test(id) && enDominio);
    - entra una vez con ?interno=1 (?interno=0 lo desmarca),
    - alguien entra al panel /staff/ desde él (lo marca staff.js: es el mismo dominio),
    - usa ?ga_debug=1 fuera de voidarcadecy.com (una prueba nunca es un cliente).
-   ?interno no llega a Google: la dirección limpia solo conserva las campañas. */
+   ?interno no llega a Google: la dirección limpia solo conserva las campañas. Y no queda en la
+   barra (ver quitarDeLaBarra): un enlace copiado de ahí y compartido marcaría a cada cliente. */
 function aparatoInterno() {
   let pide = null;
   try { pide = new URLSearchParams(location.search).get('interno'); } catch { /* navegador viejo */ }
@@ -65,6 +66,23 @@ function aparatoInterno() {
   }
 }
 const interno = activa && aparatoInterno();
+
+/* Ya leídos, ?interno y ?ga_debug se borran de la barra (lo demás queda, como las campañas y el
+   ?q= que lee pase.js). Si se quedaran, quien copie la dirección y la comparta por WhatsApp o en
+   una historia marcaría como del equipo, para siempre, el aparato de cada cliente que la abra.
+   Va antes de pedir gtag.js: un cambio de dirección después de cargarlo cuenta como otra vista.
+   Se borran aunque Google no cargue: el enlace igual se puede compartir. */
+function quitarDeLaBarra() {
+  try {
+    const params = new URLSearchParams(location.search);
+    if (!params.has('interno') && !params.has('ga_debug')) return;
+    params.delete('interno');
+    params.delete('ga_debug');
+    const resto = params.toString();
+    history.replaceState(history.state, '', location.pathname + (resto ? `?${resto}` : '') + location.hash);
+  } catch { /* navegador viejo: se queda como está */ }
+}
+quitarDeLaBarra();
 
 /** La dirección sin consulta ni ancla. Con conCampana, de la consulta quedan solo las campañas. */
 function limpia(direccion, conCampana) {

@@ -288,7 +288,10 @@ cuente como clientes. Un aparato queda marcado para siempre (en ese navegador; s
 - alguien entra al panel `/staff/` desde él: los aparatos de caja quedan marcados solos;
 - se usa `?ga_debug=1` fuera de `voidarcadecy.com` (una prueba nunca es un cliente).
 
-`?interno` no llega a Google: la dirección que se manda solo conserva las campañas. Para que GA4 los
+`?interno` no llega a Google: la dirección que se manda solo conserva las campañas. Tampoco se queda
+en la barra: la página lo lee y lo borra en seguida (igual `?ga_debug`), así que copiar la dirección
+para compartirla no marca a nadie. Igual, nunca compartas un enlace que tú escribiste con
+`?interno=1`: quien lo abra queda marcado como del equipo y sale de los informes. Para que GA4 los
 saque de los informes, el filtro de datos "Internal Traffic" (Administrar → Recopilación y modificación
 de datos → Filtros de datos) debe estar **activo**; en prueba solo los marca.
 
