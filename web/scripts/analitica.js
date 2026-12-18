@@ -47,7 +47,8 @@ const activa = prueba || (/^G-[A-Z0-9]+$/.test(id) && enDominio);
 /* ---------- 2. Aparatos del equipo ----------
    Lo que se mide desde la caja, el celular del dueño o una prueba no es un cliente: va marcado
    como tráfico interno y el filtro de GA4 lo saca de los informes. El aparato queda marcado
-   (localStorage, para siempre en ese navegador) si:
+   (localStorage de ese navegador, mientras lo conserve: Safari y todo navegador de iPhone lo
+   borran tras 7 días de uso sin tocar la página; el navegador de Instagram es otro) si:
    - entra una vez con ?interno=1 (?interno=0 lo desmarca),
    - alguien entra al panel /staff/ desde él (lo marca staff.js: es el mismo dominio),
    - usa ?ga_debug=1 fuera de voidarcadecy.com (una prueba nunca es un cliente).

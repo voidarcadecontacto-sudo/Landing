@@ -267,8 +267,16 @@ probar en tu computador o en `prueba`, abre la página con `?ga_debug=1` (vale p
 `?ga_debug=0` lo quita) y mira GA4 → Administrar → DebugView. Todo está en `web/scripts/analitica.js`.
 
 La propiedad es **Void Arcade - voidarcadecy.com** (flujo web `voidarcadecy.com`, ID `G-4HPWH3R8CC`,
-hora de Colombia, pesos). En su medición mejorada están apagados los cambios de página por historial y
-las búsquedas en el sitio (`/pase/?q=` es un código, un teléfono o un @): no los prendas.
+hora de Colombia, pesos). Esto debe quedar **apagado**; no lo prendas:
+
+- en la medición mejorada, los cambios de página por historial y las búsquedas en el sitio (`/pase/?q=`
+  es un código, un teléfono o un @);
+- en la medición mejorada, los **clics salientes**: WhatsApp, Maps y las redes ya llegan como
+  `clic_contacto` y `clic_red`. Con ellos prendidos, cada uno llega además como `click` y se cuenta dos
+  veces;
+- la **recopilación de datos proporcionados por los usuarios** (Administrar → Recopilación de datos):
+  busca sola correos, teléfonos y direcciones en la página, y a Google no se le mandan datos de la
+  persona (lo promete `/privacidad/`).
 
 **Una vista de página por carga.** gtag.js de esta propiedad manda la vista él solo apenas procesa
 `gtag('js')`, sin hacer caso a `send_page_view: false` ni a los parámetros de `gtag('config')` (medido
@@ -285,14 +293,22 @@ orden, míralo en las peticiones reales (herramientas del navegador → Red → 
 `en=page_view`): debe llevar `tt=internal` en un aparato del equipo y `dl` sin `?q=`.
 
 **Aparatos del equipo.** Su tráfico va marcado como interno (`traffic_type=internal`) para que no
-cuente como clientes. Un aparato queda marcado para siempre (en ese navegador; se guarda en
-`localStorage`) cuando:
+cuente como clientes. La marca se guarda en `localStorage` de ese navegador y dura lo que el navegador
+la conserve. Un aparato queda marcado cuando:
 
 - se abre una vez cualquier página con `?interno=1`, p. ej. `https://voidarcadecy.com/?interno=1`
   (`?interno=0` lo desmarca). Hazlo en tu celular, en el computador de caja y en cada navegador que
   uses;
 - alguien entra al panel `/staff/` desde él: los aparatos de caja quedan marcados solos;
 - se usa `?ga_debug=1` fuera de `voidarcadecy.com` (una prueba nunca es un cliente).
+
+La marca se pierde si borras los datos del navegador, y en una ventana privada no dura. En iPhone
+(cualquier navegador) y en Safari de Mac también se pierde si pasan 7 días de uso del navegador sin
+abrir y tocar la página: el navegador borra lo que guardó la página. Si pasas una semana sin entrar,
+vuelve a abrir `?interno=1`. Los
+aparatos de caja que entran a `/staff/` a diario se vuelven a marcar solos. El navegador que abre
+Instagram (o TikTok, o WhatsApp) desde la bio o un mensaje es otro navegador, con su propia marca: ábrelo
+ahí también con `?interno=1`, o no lo uses para mirar la página.
 
 `?interno` no llega a Google: la dirección que se manda solo conserva las campañas. Tampoco se queda
 en la barra: la página lo lee y lo borra en seguida (igual `?ga_debug`), así que copiar la dirección
