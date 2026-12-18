@@ -4,6 +4,7 @@
 //   npm run verificar          construye y corre todas las pruebas
 //   DIST=otra/carpeta npm test revisa otra construcción
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { describe, test } from 'node:test';
@@ -350,6 +351,23 @@ describe('sitio construido', { skip: hay ? false : `No hay página construida en
     const tope = Date.UTC(a, MESES.indexOf(m), d);
     assert.ok(tope > Date.parse(temporada.fin) + 7 * 864e5, 'legal.borradoMaximo (web/data/negocio.ts) debe ir más de 7 días después del fin de la temporada');
     assert.match(politica.texto, /ni las fechas de tus sellos\. Sí se ve cuándo vence tu tarjeta/);
+  });
+
+  // La política no puede decir que rige desde antes de existir (README → "Datos personales"). Aquí
+  // queda la huella del texto publicado junto a su fecha: si cambia el texto (o los datos que muestra,
+  // como la temporada o el responsable), esta prueba falla hasta que se pongan los dos al día.
+  test('privacidad: si cambia el texto, cambia la fecha de vigencia', () => {
+    const POLITICA = { vigenteDesde: '2026-12-18', huella: 'd6280644bb748e14' };
+    const { texto } = paginas.find((p) => p.ruta === '/privacidad/');
+    const [inicio, fin] = [texto.indexOf('Tus datos son tuyos'), texto.indexOf('Esta política está vigente desde el')];
+    assert.ok(inicio >= 0 && fin > inicio, 'no se encontró el texto de /privacidad/');
+    const huella = createHash('sha256').update(texto.slice(inicio, fin)).digest('hex').slice(0, 16);
+    const [a, m, d] = POLITICA.vigenteDesde.split('-').map(Number);
+    assert.ok(texto.includes(`vigente desde el ${d} de ${MESES[m - 1]} de ${a}`),
+      `/privacidad/ no dice "vigente desde el ${d} de ${MESES[m - 1]} de ${a}": legal.vigenteDesde (web/data/negocio.ts) y POLITICA.vigenteDesde (aquí) deben ser la misma fecha`);
+    assert.equal(huella, POLITICA.huella,
+      'cambió el texto de /privacidad/. Pon legal.vigenteDesde (web/data/negocio.ts) y POLITICA.vigenteDesde (aquí) en el día en que se publica, ' +
+      'POLITICA.huella en el valor de arriba, y reimprime el aviso de caja (lleva la fecha)');
   });
 
   test('negocio para Google: pin de Maps, fotos del local y ningún código postal inventado', () => {

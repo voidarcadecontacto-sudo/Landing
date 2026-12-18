@@ -31,7 +31,7 @@ export const legal: { razonSocial: string; nit: string; correoDatos: string; vig
   razonSocial: '',
   nit: '',
   correoDatos: '',
-  vigenteDesde: '2026-12-03',
+  vigenteDesde: '2026-12-18',
   borradoMaximo: '2027-01-31',
 };
 /** Quién responde por los datos: "Nombre, NIT 000". */

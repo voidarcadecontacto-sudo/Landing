@@ -201,6 +201,9 @@ La primera vez, entra a `/staff/` y crea el primer admin con la `SETUP_KEY` de `
 
 - [ ] Llena `razonSocial`, `nit` y `correoDatos` en `web/data/negocio.ts` → `legal`, con datos reales, y
   publica. Confirma también `vigenteDesde`: no puede ser anterior al día en que se publica la política.
+  Cada vez que cambia el texto de `/privacidad/`, `npm test` falla hasta que pongas `vigenteDesde` en el
+  día de la publicación (y la huella nueva en `test/sitio.test.js`). Como el aviso de caja lleva esa
+  fecha, reimprímelo.
 - [ ] Imprime el [aviso](#aviso-de-privacidad-para-la-caja) **después** de llenar `legal` y pégalo en caja.
 - [ ] Lee el QR impreso con un celular: debe abrir `/privacidad/`.
 - [ ] **Antes del 31 de enero de 2027** (`borradoMaximo`): entra al panel → Equipo → "Datos de los
