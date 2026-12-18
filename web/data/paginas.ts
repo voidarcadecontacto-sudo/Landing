@@ -39,7 +39,7 @@ export const paginas = {
     nombre: 'Menú',
     titulo: 'Menú y precios: ramen, bubble tea y snacks | Void Arcade',
     descripcion: `Menú con precios de Void Arcade, sala de videojuegos en Facatativá: ${especialidad.nombre.toLowerCase()} a ${pesos(especialidad.precio)}, comida desde ${desde(cocina.productos.map((p) => p.precio))}, bebidas y snacks.`,
-    resumen: 'Ramen, hamburguesa, bubble tea, bebidas y snacks, con todos los precios.',
+    resumen: 'Ramen, hamburguesa, picada de panceta, bubble tea, bebidas y snacks, con todos los precios.',
     fuentes: ['web/pages/menu', 'web/components/Menu.astro', 'web/data/menu.ts', 'web/data/preguntas.ts'],
   },
   simulador: {
