@@ -730,8 +730,17 @@ describe('landing.js: clics de contacto, del Pase y de redes', () => {
 
   test('todo tipo que manda la página lo acepta /api/evento, y nada más', async () => {
     const { TIPOS } = await import('../infra/evento.mjs');
+    // Las dos direcciones: todo tipo de TIPOS se cuenta, y nada que landing.js pueda contar falta en
+    // TIPOS. Para lo segundo se prueba cada texto entre comillas del conteo de clics (CONTACTO, los
+    // valores de REDES, 'pase', lo que devuelve tipoDe…): lo que landing.js acepte debe estar en TIPOS.
+    const conteo = codigo.slice(codigo.indexOf('---------- 5. Conteo de clics'), codigo.indexOf('---------- 6. Clips de video'));
+    const textos = [...conteo.matchAll(/'([^'\\]*)'/g)].map((m) => m[1]);
+    assert.ok(textos.includes('instagram') && textos.includes('resena'), 'no se encontró el conteo de clics en landing.js');
     const p = abrir();
-    for (const tipo of [...TIPOS, 'otro']) p.avisar(tipo);
-    assert.deepEqual(p.contados.map(([, c]) => c.tipo), TIPOS, 'landing.js y infra/evento.mjs deben tener la misma lista');
+    for (const tipo of new Set([...TIPOS, ...textos, 'otro'])) p.avisar(tipo);
+    const contados = p.contados.map(([, c]) => c.tipo);
+    assert.deepEqual(contados.filter((t) => !TIPOS.includes(t)), [], 'landing.js cuenta tipos que infra/evento.mjs (TIPOS) rechaza');
+    assert.deepEqual(TIPOS.filter((t) => !contados.includes(t)), [], 'infra/evento.mjs (TIPOS) acepta tipos que landing.js no cuenta');
+    assert.equal(contados.length, TIPOS.length, 'landing.js y infra/evento.mjs deben tener la misma lista');
   });
 });
