@@ -13,7 +13,10 @@ const { productos } = Astro.props;
   {
     productos.map((p) => (
       <li>
-        <span class="menu-list__name">{p.nombre}</span>
+        <span class="menu-list__name">
+          {p.nombre}
+          {p.detalle && <>{' '}<span class="menu-list__detalle">{p.detalle}</span></>}
+        </span>
         <span class="menu-list__price">{pesos(p.precio)}</span>
       </li>
     ))

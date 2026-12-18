@@ -3,6 +3,8 @@
 export interface Producto {
   nombre: string;
   precio: number;
+  /** Lo que trae el plato; sale en letra pequeña bajo el nombre. */
+  detalle?: string;
 }
 
 export interface Categoria {
@@ -22,6 +24,7 @@ export const cocina: Categoria = {
     { nombre: 'Hamburguesa', precio: 15000 },
     { nombre: 'Perro Caliente', precio: 15000 },
     { nombre: 'Ramen Buldak', precio: 20000 },
+    { nombre: 'Picada de Panceta', precio: 30000, detalle: 'Con rellena, papita criolla y ensalada fría' },
   ],
 };
 

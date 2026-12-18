@@ -165,6 +165,7 @@ const seccionMenu = (name: string, productos: Producto[], description?: string):
   hasMenuItem: productos.map((p) => ({
     '@type': 'MenuItem',
     name: p.nombre,
+    description: p.detalle,
     offers: { '@type': 'Offer', price: p.precio, priceCurrency: 'COP' },
   })),
 });
